@@ -58,6 +58,8 @@ export const splitConfig = ${JSON.stringify({
 // open a network connection. runCmd is only reached by background monitors.
 const TERMINAL_APIS_SRC = `
 export async function execCmd (tabId, command) {
+  const log = globalThis.__electermExecLog || (globalThis.__electermExecLog = [])
+  log.push({ tabId, command })
   return {
     stdout: 'TAB=' + tabId + '\\nCMD=' + command + '\\n',
     stderr: '',
@@ -88,6 +90,20 @@ export default async function confirmMcpTransfer () { return true }
   [path.join(CLIENT, 'components/common/message.jsx')]: `
 const message = { warning () {}, error () {}, success () {}, info () {}, warn () {}, open () {} }
 export default message
+`,
+  // Headless SFTP imports this client. The real module opens a websocket.
+  // Tests substitute a client whose list() succeeds without a panel ref.
+  [path.join(CLIENT, 'common/sftp.js')]: `
+export default async function createClient (terminalId) {
+  return {
+    async connect () { return { username: 'space' } },
+    async list (remotePath) {
+      return [{ name: 'headless', type: 'd', path: remotePath, terminalId }]
+    },
+    async stat () { return { isDirectory () { return true } } },
+    async destroy () {}
+  }
+}
 `
 }
 

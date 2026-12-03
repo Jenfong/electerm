@@ -14,6 +14,8 @@ const { z } = require('../lib/zod')
 const express = require('express')
 const uid = require('../common/uid')
 const globalState = require('../lib/glob-state')
+const { SpaceManager } = require('../mcp/space-manager')
+const { installAgentSpace, registerSpaceTools } = require('../mcp/agent-space-tools')
 const {
   sshBookmarkSchema,
   telnetBookmarkSchema,
@@ -49,6 +51,7 @@ const tabInternalProps = [
   'mcpStatus',
   'keepaliveEnabled',
   'activeTabId',
+  'spaceId',
   'sshSftpSplitView',
   'sshTunnelResults',
   'displayRaw',
@@ -137,6 +140,12 @@ const widgetInfo = {
       type: 'boolean',
       default: false,
       description: 'Enable settings APIs'
+    },
+    {
+      name: 'agentSpaceMode',
+      type: 'boolean',
+      default: false,
+      description: 'Isolate MCP clients into Agent Spaces. When on, a session must create or attach a space; omitted tabId resolves inside that space only, and opening a tab does not change the user\'s visible tab. Off by default, which keeps the historical "omitted tabId is the global active tab" behaviour.'
     },
     {
       name: 'autoRun',
@@ -247,6 +256,8 @@ class ElectermMCPServer {
     this.pendingRequests = new Map()
     this.transports = {}
     this.taskManager = null
+    this.spaces = new SpaceManager()
+    this.sanitizeTabArgs = sanitizeTabArgs
   }
 
   logLine (level, ...args) {
@@ -480,6 +491,7 @@ class ElectermMCPServer {
   registerTools () {
     const server = this.mcpServer
     const self = this
+    installAgentSpace(self)
 
     // ==================== Tab/Terminal APIs (always enabled) ====================
 
@@ -1217,6 +1229,10 @@ class ElectermMCPServer {
           return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
         }
       )
+    }
+
+    if (this.config.agentSpaceMode) {
+      registerSpaceTools(self)
     }
   }
 

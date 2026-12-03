@@ -222,7 +222,8 @@ class StreamableHTTPServerTransport {
           try {
             const toolResult = await tool.handler(args, {
               clientSupportsTasks: this.clientSupportsTasks && !!this.server.taskManager,
-              taskManager: this.server.taskManager
+              taskManager: this.server.taskManager,
+              sessionId: this.sessionId
             })
             result = {
               jsonrpc: '2.0',

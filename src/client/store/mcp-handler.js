@@ -60,6 +60,7 @@ const tabInternalProps = [
   'mcpStatus',
   'keepaliveEnabled',
   'activeTabId',
+  'spaceId',
   'sshSftpSplitView',
   'sshTunnelResults',
   'displayRaw',
@@ -223,6 +224,9 @@ export default Store => {
         case 'open_tab':
           result = store.mcpOpenTab(args)
           break
+        case 'space_open_tab':
+          result = store.mcpOpenSpaceTab(args)
+          break
 
         // Terminal operations
         case 'send_terminal_command':
@@ -270,6 +274,9 @@ export default Store => {
         // SFTP operations
         case 'sftp_list':
           result = await store.mcpSftpList(args)
+          break
+        case 'space_sftp_list':
+          result = await store.mcpSpaceSftpList(args)
           break
         case 'sftp_del':
           result = await store.mcpSftpDel(args)
@@ -625,7 +632,13 @@ export default Store => {
       throw new Error(`Tab not found: ${args.tabId}`)
     }
 
+    const spaceId = tab.spaceId
     store.delTab(args.tabId)
+    if (spaceId) {
+      import('../common/space-sftp.js').then(mod => {
+        mod.dropSpaceSftp(args.tabId)
+      }).catch(() => {})
+    }
 
     return {
       success: true,
@@ -709,6 +722,41 @@ export default Store => {
     return {
       success: true,
       tabId: newTabId,
+      type: data.type,
+      message: `Opened ${data.type || 'local'} tab`
+    }
+  }
+
+  // IPC-only. The MCP server calls this after it has chosen the space.
+  // A client cannot name this tool; open_tab stays focus-taking.
+  Store.prototype.mcpOpenSpaceTab = function (args) {
+    const { store } = window
+    const raw = { ...(args || {}) }
+    const spaceId = typeof raw.spaceId === 'string' ? raw.spaceId : ''
+    delete raw.spaceId
+    delete raw.__spaceId
+    delete raw.__noFocus
+    const safeArgs = stripTabInternalProps(stripDangerousTabProps(raw))
+    const data = fixBookmarkData(safeArgs)
+    const { valid, errors } = validateBookmarkData(data)
+    if (!valid) {
+      throw new Error(errors.join(', '))
+    }
+    const tab = {
+      ...data,
+      from: 'mcp',
+      ...newTerm(true, true)
+    }
+    if (spaceId) tab.spaceId = spaceId
+    delete tab.batch
+    store.addTab(tab, undefined, undefined, { focus: false })
+    if (!store.tabs.some(item => item.id === tab.id)) {
+      throw new Error('Failed to open tab')
+    }
+    return {
+      success: true,
+      tabId: tab.id,
+      spaceId: spaceId || undefined,
       type: data.type,
       message: `Opened ${data.type || 'local'} tab`
     }
@@ -1368,6 +1416,56 @@ export default Store => {
   }
 
   // ==================== SFTP APIs ====================
+
+  // Panel ref is optional. A mounted SFTP pane that already has a port can
+  // connect in place. Otherwise open a headless client on the tab's SSH
+  // session. Neither path switches the user's visible pane.
+  async function ensureSpaceSftp (tab) {
+    const panel = refs.get('sftp-' + tab.id)
+    if (panel && panel.sftp) return panel.sftp
+    if (panel && panel.port && typeof panel.connectRemote === 'function') {
+      const connected = await panel.connectRemote()
+      if (connected) return connected
+    }
+    const waitMs = window.et && typeof window.et.spaceSftpWaitMs === 'number'
+      ? window.et.spaceSftpWaitMs
+      : 1500
+    let term = refs.get('term-' + tab.id)
+    const deadline = Date.now() + Math.max(0, waitMs)
+    while ((!term || !(term.pid || term.port)) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 50))
+      term = refs.get('term-' + tab.id)
+    }
+    const { ensureHeadlessSftp } = await import('../common/space-sftp.js')
+    return ensureHeadlessSftp(tab, term || null)
+  }
+
+  Store.prototype.mcpSpaceSftpList = async function (args) {
+    const { store } = window
+    const tabId = args.tabId
+    if (!tabId) throw new Error('tabId is required')
+    const tab = store.tabs.find(item => item.id === tabId)
+    if (!tab) throw new Error(`Tab not found: ${tabId}`)
+    if (args.spaceId && tab.spaceId && tab.spaceId !== args.spaceId) {
+      const error = new Error(`tab ${tabId} is not in space ${args.spaceId}`)
+      error.code = 'TAB_NOT_IN_SPACE'
+      throw error
+    }
+    if (tab.type !== 'ssh' && tab.type !== 'ftp') {
+      throw new Error(`Tab "${tabId}" is not an SSH/SFTP tab (type: ${tab.type || 'local'})`)
+    }
+    const remotePath = args.remotePath
+    if (!remotePath) throw new Error('remotePath is required')
+    const sftp = await ensureSpaceSftp(tab)
+    const list = await sftp.list(remotePath)
+    return {
+      tabId,
+      spaceId: tab.spaceId,
+      host: tab.host,
+      path: remotePath,
+      list
+    }
+  }
 
   Store.prototype.mcpGetSshSftpRef = function (tabId) {
     const { store } = window

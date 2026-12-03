@@ -395,7 +395,8 @@ export default Store => {
   Store.prototype.addTab = function (
     newTab = newTerm(),
     index,
-    batch
+    batch,
+    options
   ) {
     if (
       (!newTab.type || newTab.type === 'local') &&
@@ -447,9 +448,14 @@ export default Store => {
     } else {
       tabs.push(newTab)
     }
-    store[`activeTabId${batchNum}`] = newTab.id
-    store.activeTabId = newTab.id
-    store.currentLayoutBatch = batchNum
+    // Agent Space tabs are real tabs (they still mount and connect) but must
+    // not become the tab the user is looking at.
+    const keepUserFocus = options && options.focus === false && store.activeTabId
+    if (!keepUserFocus) {
+      store[`activeTabId${batchNum}`] = newTab.id
+      store.activeTabId = newTab.id
+      store.currentLayoutBatch = batchNum
+    }
     store.updateHistory(newTab)
     publishTabEvent('tabOpen', newTab)
   }
