@@ -58,6 +58,9 @@ class SpaceManager {
         `This MCP session cannot use space ${space.spaceId}`
       )
     }
+    space.lastActivityAt = Date.now()
+    if (space.disconnectedAt) space.disconnectedAt = 0
+    if (space.state === 'idle') space.state = 'active'
     return space
   }
 
@@ -81,7 +84,15 @@ class SpaceManager {
     return { space, tabId: space.activeTabId }
   }
 
-  create ({ name, ownerAgentId, sessionId, bindToCaller = true } = {}) {
+  create ({
+    name,
+    ownerAgentId,
+    sessionId,
+    bindToCaller = true,
+    idleTimeoutMs,
+    gracePeriodMs
+  } = {}) {
+    const now = Date.now()
     const space = {
       spaceId: createSpaceId(),
       name: name || '',
@@ -89,7 +100,17 @@ class SpaceManager {
       ownerAgentId: ownerAgentId || '',
       boundSessions: new Set(),
       tabIds: new Set(),
-      activeTabId: ''
+      activeTabId: '',
+      // auto: agent may write unless the user is holding input.
+      // user: agent writes are refused. agent: agent may write. common: both.
+      inputLock: 'auto',
+      tabLocks: new Map(),
+      userHoldUntil: 0,
+      idleTimeoutMs: idleTimeoutMs === undefined ? 1800000 : Number(idleTimeoutMs) || 0,
+      gracePeriodMs: gracePeriodMs === undefined ? 300000 : Number(gracePeriodMs) || 0,
+      lastActivityAt: now,
+      disconnectedAt: 0,
+      lastWatchedAt: 0
     }
     this.spaces.set(space.spaceId, space)
     if (bindToCaller !== false) {
@@ -128,6 +149,126 @@ class SpaceManager {
     if (space.activeTabId === tabId) {
       space.activeTabId = space.tabIds.values().next().value || ''
     }
+  }
+
+  effectiveLock (space, tabId) {
+    const tabPolicy = tabId && space.tabLocks && space.tabLocks.get(tabId)
+    return tabPolicy || space.inputLock || 'auto'
+  }
+
+  // Agent PTY writes. Reads are not checked. allowExecWhileUserLocked stays
+  // false: a user lock also blocks space_exec, not only keystrokes.
+  assertWritable (space, tabId) {
+    const policy = this.effectiveLock(space, tabId)
+    if (policy === 'user') {
+      throw new SpaceError(
+        'INPUT_LOCKED',
+        `Space ${space.spaceId} is locked for the user`
+      )
+    }
+    if (policy === 'auto' && space.userHoldUntil && Date.now() < space.userHoldUntil) {
+      throw new SpaceError(
+        'INPUT_LOCKED',
+        `Space ${space.spaceId} is locked while the user is at the keyboard`
+      )
+    }
+  }
+
+  setInputLock (space, policy, tabId) {
+    const allowed = ['common', 'user', 'auto', 'agent']
+    if (!allowed.includes(policy)) {
+      throw new SpaceError('SPACE_REQUIRED', `Unknown input lock policy: ${policy}`)
+    }
+    if (tabId) {
+      if (!space.tabIds.has(tabId)) {
+        throw new SpaceError(
+          'TAB_NOT_IN_SPACE',
+          `tab ${tabId} is not in space ${space.spaceId}`
+        )
+      }
+      if (policy === 'auto') space.tabLocks.delete(tabId)
+      else space.tabLocks.set(tabId, policy)
+    } else {
+      space.inputLock = policy
+      if (policy !== 'auto') space.userHoldUntil = 0
+    }
+    return this.effectiveLock(space, tabId)
+  }
+
+  takeover (space, tabId) {
+    return this.setInputLock(space, 'user', tabId)
+  }
+
+  handback (space, tabId, policy = 'auto') {
+    space.userHoldUntil = 0
+    return this.setInputLock(space, policy || 'auto', tabId)
+  }
+
+  markWatched (space, now = Date.now()) {
+    space.lastWatchedAt = now
+  }
+
+  markSessionDisconnected (sessionId, now = Date.now()) {
+    const spaceId = this.sessionSpace.get(sessionId)
+    if (!spaceId) return null
+    this.sessionSpace.delete(sessionId)
+    const space = this.spaces.get(spaceId)
+    if (!space || space.state === 'closed') return null
+    space.boundSessions.delete(sessionId)
+    if (space.boundSessions.size === 0) {
+      space.disconnectedAt = now
+      space.state = 'idle'
+    }
+    return space
+  }
+
+  // Spaces with no bound session. Grace keeps a disconnected space resumeable.
+  // Idle close applies when nobody is bound and nobody has watched it recently.
+  sweep (now = Date.now()) {
+    const due = []
+    for (const space of this.spaces.values()) {
+      if (space.state === 'closed' || space.state === 'closing') continue
+      if (space.boundSessions.size > 0) continue
+      const watchWindow = space.idleTimeoutMs > 0 ? space.idleTimeoutMs : 60000
+      if (space.lastWatchedAt && now - space.lastWatchedAt < watchWindow) continue
+      if (space.disconnectedAt) {
+        if (now - space.disconnectedAt >= (space.gracePeriodMs || 0)) {
+          space.state = 'closing'
+          due.push(space)
+        } else {
+          space.state = 'idle'
+        }
+        continue
+      }
+      if (space.idleTimeoutMs > 0 && now - space.lastActivityAt >= space.idleTimeoutMs) {
+        space.state = 'closing'
+        due.push(space)
+      }
+    }
+    return due
+  }
+
+  summary (space) {
+    const now = Date.now()
+    return {
+      spaceId: space.spaceId,
+      name: space.name,
+      state: space.state,
+      ownerAgentId: space.ownerAgentId,
+      tabCount: space.tabIds.size,
+      inputLock: space.inputLock,
+      idleForMs: Math.max(0, now - (space.lastActivityAt || now))
+    }
+  }
+
+  listFor (sessionId, mineOnly = true) {
+    const rows = []
+    for (const space of this.spaces.values()) {
+      if (space.state === 'closed') continue
+      if (mineOnly && !space.boundSessions.has(sessionId)) continue
+      rows.push(this.summary(space))
+    }
+    return rows
   }
 
   close (space) {

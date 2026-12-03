@@ -177,6 +177,9 @@ export default Store => {
         case 'open_bookmark':
           result = store.mcpOpenBookmark(args)
           break
+        case 'space_open_bookmark':
+          result = store.mcpOpenBookmarkInSpace(args)
+          break
 
         // Bookmark group operations
         case 'list_bookmark_groups':
@@ -217,6 +220,9 @@ export default Store => {
           break
         case 'duplicate_tab':
           result = store.mcpDuplicateTab(args)
+          break
+        case 'space_duplicate_tab':
+          result = store.mcpDuplicateSpaceTab(args)
           break
         case 'open_local_terminal':
           result = store.mcpOpenLocalTerminal()
@@ -433,6 +439,37 @@ export default Store => {
 
     return {
       success: true,
+      message: `Opened bookmark "${bookmark.title}"`
+    }
+  }
+
+  // Same bookmark data as mcpOpenBookmark, but the new tab stays in the
+  // caller's space and does not become the visible tab.
+  Store.prototype.mcpOpenBookmarkInSpace = function (args) {
+    const { store } = window
+    const bookmarks = store.bookmarks || []
+    const bookmark = bookmarks.find(b => b.id === args.id)
+    if (!bookmark) {
+      throw new Error(`Bookmark not found: ${args.id}`)
+    }
+    const fresh = newTerm(true, true)
+    const tab = {
+      ...deepCopy(bookmark),
+      from: 'bookmarks',
+      srcId: bookmark.id,
+      ...fresh,
+      spaceId: args.spaceId
+    }
+    delete tab.batch
+    store.addTab(tab, undefined, undefined, { focus: false })
+    if (!store.tabs.some(item => item.id === tab.id)) {
+      throw new Error('Failed to open bookmark')
+    }
+    return {
+      success: true,
+      tabId: tab.id,
+      spaceId: args.spaceId,
+      title: bookmark.title,
       message: `Opened bookmark "${bookmark.title}"`
     }
   }
@@ -673,6 +710,26 @@ export default Store => {
 
     return {
       success: true,
+      message: `Duplicated tab "${tab.title}"`
+    }
+  }
+
+  Store.prototype.mcpDuplicateSpaceTab = function (args) {
+    const { store } = window
+    const tab = store.tabs.find(t => t.id === args.tabId)
+    if (!tab) {
+      throw new Error(`Tab not found: ${args.tabId}`)
+    }
+    const tabId = store.duplicateTab(args.tabId, {
+      focus: false,
+      spaceId: args.spaceId
+    })
+    if (!tabId) throw new Error('Failed to duplicate tab')
+    return {
+      success: true,
+      tabId,
+      sourceTabId: args.tabId,
+      spaceId: args.spaceId,
       message: `Duplicated tab "${tab.title}"`
     }
   }

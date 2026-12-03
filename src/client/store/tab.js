@@ -170,7 +170,7 @@ export default Store => {
     })
   }
 
-  Store.prototype.duplicateTab = function (tabId) {
+  Store.prototype.duplicateTab = function (tabId, options) {
     const { store } = window
     const { tabs } = store
 
@@ -196,15 +196,20 @@ export default Store => {
     if (sessionState) {
       duplicatedTab._reloadState = sessionState
     }
+    if (options && options.spaceId) duplicatedTab.spaceId = options.spaceId
 
     // Insert the duplicated tab after the source tab
     tabs.splice(targetIndex + 1, 0, duplicatedTab)
     store.updateHistory(duplicatedTab)
 
-    // Set the duplicated tab as current
-    store.activeTabId = duplicatedTab.id
-    store[`activeTabId${sourceTab.batch}`] = duplicatedTab.id
+    // Agent Space copies stay out of the user's visible tab.
+    const keepUserFocus = options && options.focus === false && store.activeTabId
+    if (!keepUserFocus) {
+      store.activeTabId = duplicatedTab.id
+      store[`activeTabId${sourceTab.batch}`] = duplicatedTab.id
+    }
     publishTabEvent('tabOpen', duplicatedTab)
+    return duplicatedTab.id
   }
 
   // only toggles the flag: the tabs bar renders pinned tabs first,

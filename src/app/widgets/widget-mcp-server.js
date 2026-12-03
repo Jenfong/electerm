@@ -15,7 +15,7 @@ const express = require('express')
 const uid = require('../common/uid')
 const globalState = require('../lib/glob-state')
 const { SpaceManager } = require('../mcp/space-manager')
-const { installAgentSpace, registerSpaceTools } = require('../mcp/agent-space-tools')
+const { installAgentSpace, registerSpaceTools, mountAgentSpaceRoutes } = require('../mcp/agent-space-tools')
 const {
   sshBookmarkSchema,
   telnetBookmarkSchema,
@@ -1365,6 +1365,10 @@ class ElectermMCPServer {
 
     const self = this
 
+    if (self.config.agentSpaceMode) {
+      mountAgentSpaceRoutes(self, app)
+    }
+
     // Handle MCP requests
     app.post('/mcp', async (req, res) => {
       const sessionId = req.headers['mcp-session-id']
@@ -1391,6 +1395,9 @@ class ElectermMCPServer {
             const sid = Object.keys(self.transports).find(k => self.transports[k] === transport)
             if (sid) {
               delete self.transports[sid]
+              if (self.config.agentSpaceMode && self.spaces) {
+                self.spaces.markSessionDisconnected(sid, Date.now())
+              }
             }
           }
 
@@ -1506,6 +1513,10 @@ class ElectermMCPServer {
 
   // Stop the MCP server
   async stop () {
+    if (this._spaceSweep) {
+      clearInterval(this._spaceSweep)
+      this._spaceSweep = null
+    }
     // Remove IPC handler
     if (this.ipcHandler) {
       ipcMain.removeListener('mcp-response', this.ipcHandler)
