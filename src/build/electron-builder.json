@@ -1,6 +1,5 @@
 {
   "appId": "org.jenfong.electerm-space",
-  "updaterCacheDirName": "electerm-space-updater",
   "directories": {
     "app": "work/app",
     "output": "dist",
@@ -60,7 +59,8 @@
       "provider": "github",
       "owner": "Jenfong",
       "repo": "electerm",
-      "channel": "${env.WORKFLOW_NAME}"
+      "channel": "${env.WORKFLOW_NAME}",
+      "updaterCacheDirName": "electerm-space-updater"
     },
     "hardenedRuntime": true,
     "gatekeeperAssess": false,
