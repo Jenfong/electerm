@@ -3,7 +3,7 @@
  *
  * Prerequisites:
  *   - electerm dev app running (npm start + npm run app)
- *   - MCP Server widget started on http://127.0.0.1:30837/mcp, default config
+ *   - MCP Server widget started on http://127.0.0.1:30838/mcp, default config
  *     (bookmarks/groups/sftp read enabled, tasks extension enabled). The
  *     transfer tests additionally need `enableSftpWrite` on — it is opt-in
  *     since GHSA-vw4q-c6px-w5p3; without it the write tools are not registered
@@ -39,8 +39,8 @@ const {
 
 const MCP_API_KEY = process.env.ELECTERM_MCP_API_KEY || ''
 const serverUrl = MCP_API_KEY
-  ? `http://127.0.0.1:30837/mcp?apiKey=${encodeURIComponent(MCP_API_KEY)}`
-  : 'http://127.0.0.1:30837/mcp'
+  ? `http://127.0.0.1:30838/mcp?apiKey=${encodeURIComponent(MCP_API_KEY)}`
+  : 'http://127.0.0.1:30838/mcp'
 const uid = Date.now()
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -263,7 +263,7 @@ const createdBookmarkIds = []
 
 function skipOffline (t) {
   if (!online) {
-    t.skip('MCP server not reachable at 127.0.0.1:30837 — start the electerm app with the MCP widget')
+    t.skip('MCP server not reachable at 127.0.0.1:30838 — start the electerm app with the MCP widget')
     return true
   }
   if (!MCP_API_KEY) {

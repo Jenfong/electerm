@@ -32,6 +32,8 @@ const base = {
   version: pack.version,
   isDev: !isProd,
   siteName: pack.name,
+  displayName: pack.productName || pack.name,
+  disableUpgradeCheck: true,
   defaultAIPreset
 }
 

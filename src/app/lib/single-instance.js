@@ -20,10 +20,14 @@ function getSocketPath () {
   return path.join(tmpDir, `${appName}-instance.sock`)
 }
 
-const socketPath = getSocketPath()
+// Resolved when the server starts, after create-app.js has called app.setName.
+function currentSocketPath () {
+  return getSocketPath()
+}
 
 // Clean up stale socket file on Unix
 function cleanupSocket () {
+  const socketPath = currentSocketPath()
   if (process.platform !== 'win32' && fs.existsSync(socketPath)) {
     try {
       fs.unlinkSync(socketPath)
@@ -60,7 +64,7 @@ function startSocketServer (onSecondInstance) {
     console.error('Socket server error:', err)
   })
 
-  server.listen(socketPath)
+  server.listen(currentSocketPath())
 
   // Clean up on app quit
   app.on('will-quit', () => {
@@ -78,7 +82,7 @@ function startSocketServer (onSecondInstance) {
  */
 function sendToFirstInstance (data) {
   return new Promise((resolve) => {
-    const client = net.createConnection(socketPath, () => {
+    const client = net.createConnection(currentSocketPath(), () => {
       client.end(JSON.stringify(data))
     })
 

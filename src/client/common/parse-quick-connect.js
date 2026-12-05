@@ -21,7 +21,7 @@
 
 import DANGEROUS_SESSION_FIELDS from './dangerous-session-fields.js'
 
-const SUPPORTED_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', 'ftp', 'http', 'https', 'electerm']
+const SUPPORTED_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', 'ftp', 'http', 'https', 'electerm', 'electerm-space']
 
 /**
  * Deny list for opts keys.
@@ -65,7 +65,8 @@ const DEFAULT_PORTS = {
   ftp: 21,
   http: 80,
   https: 443,
-  electerm: 22 // electerm defaults to SSH port
+  electerm: 22, // electerm defaults to SSH port
+  'electerm-space': 22
 }
 
 /**
@@ -182,7 +183,7 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     const input = trimmed.replace(/\/+$/, '')
 
     // Detect protocol
-    const protocolMatch = input.match(/^(ssh|telnet|vnc|rdp|spice|serial|ftp|https?|electerm):\/\//i)
+    const protocolMatch = input.match(/^(ssh|telnet|vnc|rdp|spice|serial|ftp|https?|electerm-space|electerm):\/\//i)
 
     let protocol = ''
     let connectionString = ''
@@ -377,8 +378,9 @@ function parseQuickConnect (str, { defaultAuthType = true } = {}) {
     let finalProtocol = protocol
     let webProtocol = originalProtocol // Store original for web type
 
-    // Handle electerm:// protocol - extract type from query params, default to ssh
-    if (originalProtocol === 'electerm') {
+    // Handle electerm:// and electerm-space:// — type comes from the query, default ssh.
+    // Only electerm-space:// is registered with the OS for this build.
+    if (originalProtocol === 'electerm' || originalProtocol === 'electerm-space') {
       // Parse query params to get type
       const params = new URLSearchParams(queryStr)
       finalProtocol = params.get('type') || params.get('tp') || 'ssh'

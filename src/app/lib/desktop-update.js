@@ -9,10 +9,14 @@ const normalizeReleaseTag = require('../common/normalize-release-tag')
 const compareVersions = require('../common/version-compare')
 const globalState = require('./glob-state')
 const { launch, locale } = require('@electerm/updater')
+const { packInfo } = require('../common/runtime-constants')
 
 let active
 
 async function startDesktopUpdate ({ tag: requestedTag, mirror, proxy, language }) {
+  if (packInfo.name === 'electerm-space') {
+    throw new Error('Auto-update is disabled in electerm Space. Download trial builds from https://github.com/Jenfong/electerm/releases')
+  }
   const messages = locale(language)
   if (active) throw new Error(messages.busy)
   const testing = !!process.env.NODE_TEST

@@ -29,7 +29,7 @@ function parseCommandLine (argv, options) {
 
   prog
     .version(version)
-    .name('electerm')
+    .name('electerm-space')
     .usage('[options] sshServer')
     .description(`
 ### Connect ssh server from command line examples:
@@ -51,7 +51,7 @@ For unattended setup, generate a random key and put it in a private mcp.json:
   {"apiKey": "<replace with your random key>"}
 Quit Electerm, then start it with:
   electerm --mcp --mcp-config-file ./mcp.json
-After unlock, connect the client to http://127.0.0.1:30837/mcp (default)
+After unlock, connect the client to http://127.0.0.1:30838/mcp (default)
 using Streamable HTTP. Send the same key on each request:
   Authorization: Bearer <apiKey>
 

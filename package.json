@@ -1,5 +1,6 @@
 {
-  "name": "electerm",
+  "name": "electerm-space",
+  "productName": "electerm Space",
   "version": "6.0.6",
   "description": "Open-sourced terminal/ssh/sftp/telnet/serialport/RDP/VNC/Spice/ftp client(Linux, Mac, Windows, Android, HarmonyOS, iOS).",
   "main": "app.js",
@@ -38,7 +39,7 @@
   "sponsorLink": "https://electerm.org/sponsor-electerm",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/electerm/electerm.git"
+    "url": "git+https://github.com/Jenfong/electerm.git"
   },
   "author": {
     "name": "ZHAO Xudong",

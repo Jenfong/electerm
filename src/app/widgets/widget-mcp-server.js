@@ -88,8 +88,8 @@ const widgetInfo = {
     {
       name: 'port',
       type: 'number',
-      default: 30837,
-      description: 'The port number to listen on'
+      default: 30838,
+      description: 'The port number to listen on. The default server URL is http://127.0.0.1:30838/mcp'
     },
     {
       name: 'apiKey',
