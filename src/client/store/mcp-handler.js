@@ -3,10 +3,12 @@
  * Handles IPC requests from the MCP server widget
  */
 
+import { savedSshAuthFields } from '../common/ssh-auth-fields.js'
 import uid from '../common/uid'
 import { settingMap } from '../common/constants'
 import { refs, refsTabs } from '../components/common/ref'
 import { runCmd, execCmd } from '../components/terminal/terminal-apis'
+import { getIdleShellType } from '../components/terminal/idle-shell'
 import deepCopy from 'json-deep-copy'
 import {
   getLocalFileInfo,
@@ -58,6 +60,7 @@ const tabInternalProps = [
   'mcpStatus',
   'keepaliveEnabled',
   'activeTabId',
+  'spaceId',
   'sshSftpSplitView',
   'sshTunnelResults',
   'displayRaw',
@@ -174,6 +177,9 @@ export default Store => {
         case 'open_bookmark':
           result = store.mcpOpenBookmark(args)
           break
+        case 'space_open_bookmark':
+          result = store.mcpOpenBookmarkInSpace(args)
+          break
 
         // Bookmark group operations
         case 'list_bookmark_groups':
@@ -215,11 +221,20 @@ export default Store => {
         case 'duplicate_tab':
           result = store.mcpDuplicateTab(args)
           break
+        case 'space_duplicate_tab':
+          result = store.mcpDuplicateSpaceTab(args)
+          break
         case 'open_local_terminal':
           result = store.mcpOpenLocalTerminal()
           break
         case 'open_tab':
           result = store.mcpOpenTab(args)
+          break
+        case 'space_open_tab':
+          result = store.mcpOpenSpaceTab(args)
+          break
+        case 'space_release_tabs':
+          result = store.mcpReleaseSpaceTabs(args)
           break
 
         // Terminal operations
@@ -268,6 +283,9 @@ export default Store => {
         // SFTP operations
         case 'sftp_list':
           result = await store.mcpSftpList(args)
+          break
+        case 'space_sftp_list':
+          result = await store.mcpSpaceSftpList(args)
           break
         case 'sftp_del':
           result = await store.mcpSftpDel(args)
@@ -327,7 +345,7 @@ export default Store => {
   // ==================== Bookmark APIs ====================
 
   const bookmarkSensitiveFields = [
-    'password', 'privateKey', 'privateKeyPath', 'passphrase', 'certificate',
+    'password', 'privateKey', 'privateKeyPath', 'identityFiles', 'passphrase', 'certificate',
     'certificatePath', 'proxy', 'connectionHoppings', 'sshTunnels'
   ]
   const bookmarkFeatureFields = [
@@ -372,7 +390,7 @@ export default Store => {
       throw new Error(errors.join(', '))
     }
 
-    store.addItem(bookmark, settingMap.bookmarks)
+    store.addItem(bookmark.type === 'ssh' ? savedSshAuthFields(null, bookmark) : bookmark, settingMap.bookmarks)
 
     return {
       success: true,
@@ -392,7 +410,10 @@ export default Store => {
 
     const safeUpdates = stripTabInternalProps(stripDangerousTabProps({ ...(updates || {}) }))
     delete safeUpdates.id
-    store.editItem(id, safeUpdates, settingMap.bookmarks)
+    const updated = (safeUpdates.type || bookmark.type || 'ssh') === 'ssh'
+      ? savedSshAuthFields(bookmark, safeUpdates, { editIdentityFiles: true })
+      : safeUpdates
+    store.editItem(id, updated, settingMap.bookmarks)
 
     return {
       success: true,
@@ -421,6 +442,37 @@ export default Store => {
 
     return {
       success: true,
+      message: `Opened bookmark "${bookmark.title}"`
+    }
+  }
+
+  // Same bookmark data as mcpOpenBookmark, but the new tab stays in the
+  // caller's space and does not become the visible tab.
+  Store.prototype.mcpOpenBookmarkInSpace = function (args) {
+    const { store } = window
+    const bookmarks = store.bookmarks || []
+    const bookmark = bookmarks.find(b => b.id === args.id)
+    if (!bookmark) {
+      throw new Error(`Bookmark not found: ${args.id}`)
+    }
+    const fresh = newTerm(true, true)
+    const tab = {
+      ...deepCopy(bookmark),
+      from: 'bookmarks',
+      srcId: bookmark.id,
+      ...fresh,
+      spaceId: args.spaceId
+    }
+    delete tab.batch
+    store.addTab(tab, undefined, undefined, { focus: false })
+    if (!store.tabs.some(item => item.id === tab.id)) {
+      throw new Error('Failed to open bookmark')
+    }
+    return {
+      success: true,
+      tabId: tab.id,
+      spaceId: args.spaceId,
+      title: bookmark.title,
       message: `Opened bookmark "${bookmark.title}"`
     }
   }
@@ -620,7 +672,13 @@ export default Store => {
       throw new Error(`Tab not found: ${args.tabId}`)
     }
 
+    const spaceId = tab.spaceId
     store.delTab(args.tabId)
+    if (spaceId) {
+      import('../common/space-sftp.js').then(mod => {
+        mod.dropSpaceSftp(args.tabId)
+      }).catch(() => {})
+    }
 
     return {
       success: true,
@@ -655,6 +713,26 @@ export default Store => {
 
     return {
       success: true,
+      message: `Duplicated tab "${tab.title}"`
+    }
+  }
+
+  Store.prototype.mcpDuplicateSpaceTab = function (args) {
+    const { store } = window
+    const tab = store.tabs.find(t => t.id === args.tabId)
+    if (!tab) {
+      throw new Error(`Tab not found: ${args.tabId}`)
+    }
+    const tabId = store.duplicateTab(args.tabId, {
+      focus: false,
+      spaceId: args.spaceId
+    })
+    if (!tabId) throw new Error('Failed to duplicate tab')
+    return {
+      success: true,
+      tabId,
+      sourceTabId: args.tabId,
+      spaceId: args.spaceId,
       message: `Duplicated tab "${tab.title}"`
     }
   }
@@ -707,6 +785,56 @@ export default Store => {
       type: data.type,
       message: `Opened ${data.type || 'local'} tab`
     }
+  }
+
+  // IPC-only. The MCP server calls this after it has chosen the space.
+  // A client cannot name this tool; open_tab stays focus-taking.
+  Store.prototype.mcpOpenSpaceTab = function (args) {
+    const { store } = window
+    const raw = { ...(args || {}) }
+    const spaceId = typeof raw.spaceId === 'string' ? raw.spaceId : ''
+    delete raw.spaceId
+    delete raw.__spaceId
+    delete raw.__noFocus
+    const safeArgs = stripTabInternalProps(stripDangerousTabProps(raw))
+    const data = fixBookmarkData(safeArgs)
+    const { valid, errors } = validateBookmarkData(data)
+    if (!valid) {
+      throw new Error(errors.join(', '))
+    }
+    const tab = {
+      ...data,
+      from: 'mcp',
+      ...newTerm(true, true)
+    }
+    if (spaceId) tab.spaceId = spaceId
+    delete tab.batch
+    store.addTab(tab, undefined, undefined, { focus: false })
+    if (!store.tabs.some(item => item.id === tab.id)) {
+      throw new Error('Failed to open tab')
+    }
+    return {
+      success: true,
+      tabId: tab.id,
+      spaceId: spaceId || undefined,
+      type: data.type,
+      message: `Opened ${data.type || 'local'} tab`
+    }
+  }
+
+  // Tabs the agent finished and asked to keep. They leave the space and
+  // become ordinary user tabs. Nothing else is closed here.
+  Store.prototype.mcpReleaseSpaceTabs = function (args) {
+    const { store } = window
+    const ids = Array.isArray(args.tabIds) ? args.tabIds : []
+    const released = []
+    for (const id of ids) {
+      const tab = store.tabs.find(item => item.id === id)
+      if (!tab) continue
+      delete tab.spaceId
+      released.push(id)
+    }
+    return { released }
   }
 
   // ==================== Terminal APIs ====================
@@ -1172,18 +1300,16 @@ export default Store => {
   let bgTaskCounter = 0
 
   async function runMonitorCmd (tabId, cmd) {
-    try {
-      const result = await runCmd(tabId, cmd)
-      return result
-    } catch (e) {
-      // Fallback: send via terminal and wait for idle
-      const { store } = window
-      store.mcpSendTerminalCommand({ command: cmd, tabId })
-      const idle = await store.mcpWaitForTerminalIdle({
-        tabId, timeout: 10000, lines: 10, minWait: 500
-      })
-      return idle.output || ''
+    if (refs.get('term-' + tabId)?.isSsh()) return runCmd(tabId, cmd)
+    // Local monitoring shares the user's PTY. Use the POSIX sentinel capture
+    // only at an empty shell prompt so output excludes the prompt and history.
+    const shell = await getIdleShellType(tabId)
+    if (!['sh', 'bash', 'zsh', 'dash', 'ash'].includes(shell)) {
+      throw new Error('Wait for the terminal to return to an empty POSIX shell prompt, then retry background monitoring.')
     }
+    const result = await window.store.mcpExecuteCommandPty({ command: cmd, tabId, timeoutMs: 10000 })
+    if (result.timedOut) throw new Error('Background monitor command timed out')
+    return result.stdout
   }
 
   Store.prototype.mcpRunBackgroundCommand = function (args) {
@@ -1205,7 +1331,7 @@ export default Store => {
     // The subshell runs the user's command, captures its exit code, then cleans up the PID file.
     const b64 = btoa(args.command)
     const inner = `eval "$(echo ${b64} | base64 --decode)" > ${logFile} 2>&1; e=$?; echo $e > ${exitFile}; rm -f ${pidFile}`
-    const wrapped = `nohup bash -c '${inner}' & echo $! > ${pidFile}; disown`
+    const wrapped = `nohup bash -c '${inner}' </dev/null >/dev/null 2>&1 & echo $! > ${pidFile}; disown`
 
     store.mcpSendTerminalCommand({ command: wrapped, tabId, inputOnly: false })
 
@@ -1232,15 +1358,21 @@ export default Store => {
     }
   }
 
+  async function readTaskPid (task) {
+    const output = await runMonitorCmd(task.tabId,
+      `cat ${task.pidFile} 2>/dev/null`)
+    const pid = output.trim()
+    if (pid && !/^[1-9]\d*$/.test(pid)) throw new Error('Invalid background task PID')
+    return pid
+  }
+
   Store.prototype.mcpGetBackgroundTaskStatus = async function (args) {
     const task = backgroundTasks.get(args.taskId)
     if (!task) {
       throw new Error(`Task ${args.taskId} not found`)
     }
 
-    const pidOutput = await runMonitorCmd(task.tabId,
-      `cat ${task.pidFile} 2>/dev/null`)
-    const pid = pidOutput.trim()
+    const pid = await readTaskPid(task)
 
     if (!pid) {
       // PID file is gone. The wrapper removes it when the command finishes,
@@ -1286,7 +1418,8 @@ export default Store => {
       throw new Error(`Task ${args.taskId} not found`)
     }
 
-    const lines = args.lines || 100
+    const lines = args.lines ?? 100
+    if (!Number.isSafeInteger(lines) || lines < 0) throw new Error('Expected a non-negative integer for lines')
     const output = await runMonitorCmd(task.tabId,
       `tail -n ${lines} ${task.logFile} 2>/dev/null || echo '(no output yet)'`)
 
@@ -1303,9 +1436,7 @@ export default Store => {
       throw new Error(`Task ${args.taskId} not found`)
     }
 
-    const pidOutput = await runMonitorCmd(task.tabId,
-      `cat ${task.pidFile} 2>/dev/null`)
-    const pid = pidOutput.trim()
+    const pid = await readTaskPid(task)
 
     if (pid) {
       await runMonitorCmd(task.tabId,
@@ -1360,6 +1491,56 @@ export default Store => {
   }
 
   // ==================== SFTP APIs ====================
+
+  // Panel ref is optional. A mounted SFTP pane that already has a port can
+  // connect in place. Otherwise open a headless client on the tab's SSH
+  // session. Neither path switches the user's visible pane.
+  async function ensureSpaceSftp (tab) {
+    const panel = refs.get('sftp-' + tab.id)
+    if (panel && panel.sftp) return panel.sftp
+    if (panel && panel.port && typeof panel.connectRemote === 'function') {
+      const connected = await panel.connectRemote()
+      if (connected) return connected
+    }
+    const waitMs = window.et && typeof window.et.spaceSftpWaitMs === 'number'
+      ? window.et.spaceSftpWaitMs
+      : 1500
+    let term = refs.get('term-' + tab.id)
+    const deadline = Date.now() + Math.max(0, waitMs)
+    while ((!term || !(term.pid || term.port)) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 50))
+      term = refs.get('term-' + tab.id)
+    }
+    const { ensureHeadlessSftp } = await import('../common/space-sftp.js')
+    return ensureHeadlessSftp(tab, term || null)
+  }
+
+  Store.prototype.mcpSpaceSftpList = async function (args) {
+    const { store } = window
+    const tabId = args.tabId
+    if (!tabId) throw new Error('tabId is required')
+    const tab = store.tabs.find(item => item.id === tabId)
+    if (!tab) throw new Error(`Tab not found: ${tabId}`)
+    if (args.spaceId && tab.spaceId && tab.spaceId !== args.spaceId) {
+      const error = new Error(`tab ${tabId} is not in space ${args.spaceId}`)
+      error.code = 'TAB_NOT_IN_SPACE'
+      throw error
+    }
+    if (tab.type !== 'ssh' && tab.type !== 'ftp') {
+      throw new Error(`Tab "${tabId}" is not an SSH/SFTP tab (type: ${tab.type || 'local'})`)
+    }
+    const remotePath = args.remotePath
+    if (!remotePath) throw new Error('remotePath is required')
+    const sftp = await ensureSpaceSftp(tab)
+    const list = await sftp.list(remotePath)
+    return {
+      tabId,
+      spaceId: tab.spaceId,
+      host: tab.host,
+      path: remotePath,
+      list
+    }
+  }
 
   Store.prototype.mcpGetSshSftpRef = function (tabId) {
     const { store } = window

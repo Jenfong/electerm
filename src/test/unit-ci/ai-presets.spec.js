@@ -2,14 +2,70 @@ const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 
 const presetsModule = import('../../client/components/ai/ai-presets.js')
-const clientDefaultsModule = import('../../client/common/default-setting.js')
-const appDefaults = require('../../app/common/default-setting.js')
+const defaults = require('../../app/common/ai-config-defaults.json')
 
-describe('Infistar default AI provider', () => {
-  it('is the first preset and matches the shipped default settings', async () => {
+describe('x6.ai preset', () => {
+  it('is the first pinned preset and uses DeepSeek Flash', async () => {
     const { defaultAIPresets } = await presetsModule
-    const infistar = defaultAIPresets[0]
-    assert.equal(infistar.id, 'infistar')
+    const preset = defaultAIPresets[0]
+    assert.equal(preset.id, 'x6')
+    assert.equal(preset.pinned, true)
+    assert.equal(preset.baseURLAI, 'https://api.x6.ai/v1')
+    assert.equal(preset.modelAI, 'deepseek/deepseek-flash-discount')
+    assert.equal(preset.apiPathAI, '/chat/completions')
+    assert.equal(preset.authHeaderNameAI, 'Authorization: Bearer')
+    assert.equal(preset.siteUrl, 'https://console.x6.ai/register?code=5LRJSi67')
+  })
+})
+
+describe('Shengsuanyun default AI provider', () => {
+  it('matches the shipped settings independently of preset order', async () => {
+    const { defaultAIPresets } = await presetsModule
+    const preset = defaultAIPresets.find(p => p.id === 'shengsuanyun')
+    const { aiConfigDefaults } = await import('../../client/components/ai/ai-config-props.js')
+    assert.deepEqual(aiConfigDefaults, defaults)
+    assert.equal(defaults.nameAI, preset.nameAI)
+    assert.equal(defaults.baseURLAI, preset.baseURLAI)
+    assert.equal(defaults.modelAI, preset.modelAI)
+    assert.equal(defaults.apiPathAI, preset.apiPathAI)
+  })
+})
+
+describe('Saved AI configurations', () => {
+  it('prompts on first use and requires a key for the default provider', async () => {
+    const { aiConfigDefaults, isAIConfigMissing } = await import('../../client/components/ai/ai-config-props.js')
+    const initial = { ...aiConfigDefaults, languageAI: 'English' }
+    assert.equal(isAIConfigMissing(undefined), true)
+    assert.equal(isAIConfigMissing(initial), true)
+    assert.equal(isAIConfigMissing({ ...initial, apiKeyAI: '  ' }), true)
+    assert.equal(isAIConfigMissing({ ...initial, apiKeyAI: 'test-key' }), false)
+    assert.equal(isAIConfigMissing({ ...initial, baseURLAI: 'http://localhost:11434/v1' }), false)
+    assert.equal(isAIConfigMissing({ ...initial, baseURLAI: 'https://internal.example.org/api' }), false)
+  })
+
+  it('recognizes provider aliases and an explicit key requirement on an injected preset', async () => {
+    const { requiresAIKey } = await presetsModule
+    const custom = { baseURLAI: 'https://ai.example.org/v1' }
+    assert.equal(requiresAIKey('https://api.minimaxi.com/v1/'), true)
+    assert.equal(requiresAIKey(custom.baseURLAI, custom), false)
+    assert.equal(requiresAIKey(custom.baseURLAI, { ...custom, requiresApiKey: true }), true)
+    assert.equal(requiresAIKey('https://api.minimaxi.com.example/v1/'), false)
+  })
+
+  it('limits transcript metadata to the selected provider and tolerates missing profiles', async () => {
+    const { getAIHistoryConfig } = await import('../../client/components/ai/ai-config-props.js')
+    const profile = { ...defaults, id: 'profile', apiKeyAI: 'test-key', proxyAI: 'http://user:pass@localhost' }
+    const { id, nameAI, modelAI, roleAI, baseURLAI } = profile
+    assert.deepEqual(getAIHistoryConfig(profile), { aiConfigId: id, nameAI, modelAI, roleAI, baseURLAI })
+    assert.deepEqual(getAIHistoryConfig(undefined), {})
+    assert.deepEqual(getAIHistoryConfig(null), {})
+  })
+})
+
+describe('Infistar preset', () => {
+  it('resolves every provider host, trailing slashes and the build-injected preset', async () => {
+    const { defaultAIPresets, findAIPreset, getAIModelOptions, getPresetBaseURLs } = await presetsModule
+    const infistar = defaultAIPresets.find(p => p.id === 'infistar')
     assert.equal(infistar.pinned, true)
     assert.equal(infistar.baseURLAI, 'https://infistar.cc/v1')
     assert.deepEqual(infistar.baseURLAIs, [
@@ -20,19 +76,6 @@ describe('Infistar default AI provider', () => {
     assert.equal(infistar.apiPathAI, '/chat/completions')
     assert.equal(infistar.authHeaderNameAI, 'Authorization: Bearer')
     assert.match(infistar.siteUrl, /^https:\/\/www\.infistar\.cc\/register\?aff=/)
-
-    const clientDefaults = (await clientDefaultsModule).default
-    for (const defaults of [clientDefaults, appDefaults]) {
-      assert.equal(defaults.nameAI, infistar.nameAI)
-      assert.equal(defaults.baseURLAI, infistar.baseURLAI)
-      assert.equal(defaults.modelAI, infistar.modelAI)
-      assert.equal(defaults.apiPathAI, infistar.apiPathAI)
-    }
-  })
-
-  it('resolves every provider host, trailing slashes and the build-injected preset', async () => {
-    const { defaultAIPresets, findAIPreset, getAIModelOptions, getPresetBaseURLs } = await presetsModule
-    const infistar = defaultAIPresets[0]
     assert.deepEqual(getPresetBaseURLs(infistar), infistar.baseURLAIs)
     for (const url of ['https://infistar.cc/v1', 'https://infistar.cc/v1/', 'https://infistar.ai/v1', 'https://infistar.ai/v1/']) {
       assert.equal(findAIPreset(url), infistar)

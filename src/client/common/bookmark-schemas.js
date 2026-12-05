@@ -23,7 +23,16 @@ const sshTunnelSchema = z.object({
   name: z.string().optional().describe('Tunnel name')
 })
 
+const sshAgentFields = {
+  useSshAgent: z.boolean().optional().describe('Use SSH agent, default is true'),
+  agentIdentity: z.string().optional().describe('Agent public key or SHA256 fingerprint'),
+  identityFiles: z.array(z.string()).optional().describe('OpenSSH IdentityFile paths in preference order'),
+  identitiesOnly: z.boolean().optional().describe('Limit the agent to identityFiles, default true when a list is supplied'),
+  sshAgent: z.string().optional().describe('SSH agent path')
+}
+
 const connectionHoppingSchema = z.object({
+  ...sshAgentFields,
   host: z.string().describe('Host address'),
   port: z.number().optional().describe('Port number'),
   username: z.string().optional().describe('Username'),
@@ -56,7 +65,7 @@ export const sshBookmarkSchema = {
   port: z.number().optional().describe('SSH port (default 22)'),
   username: z.string().optional().describe('SSH username'),
   password: z.string().optional().describe('SSH password'),
-  authType: z.enum(['password', 'privateKey', 'profiles']).optional().describe('Authentication type'),
+  authType: z.enum(['password', 'privateKey', 'profiles']).optional().describe('SSH credential editor tab or profile selection'),
   privateKey: z.string().optional().describe('Private key content, used instead of privateKeyPath when both are set'),
   privateKeyPath: z.string().optional().describe('Path of the private key file to read, ignored when privateKey content is set'),
   passphrase: z.string().optional().describe('Passphrase for private key/certificate'),
@@ -64,9 +73,11 @@ export const sshBookmarkSchema = {
   certificatePath: z.string().optional().describe('Path of the certificate file to read, ignored when certificate content is set'),
   enableSsh: z.boolean().optional().describe('Enable ssh, default is true'),
   enableSftp: z.boolean().optional().describe('Enable sftp, default is true'),
-  useSshAgent: z.boolean().optional().describe('Use SSH agent, default is true'),
-  sshAgent: z.string().optional().describe('SSH agent path'),
+  disableRemoteMonitoring: z.boolean().optional().describe('Disable remote metrics and custom watchers for this SSH bookmark(some old device do no support)'),
+  ...sshAgentFields,
   agentForward: z.boolean().optional().describe('Enable SSH agent forwarding (like ssh -A), requires SSH agent, default is false'),
+  kex: z.array(z.string()).optional().describe('Key exchange algorithms in preference order'),
+  hmac: z.array(z.string()).optional().describe('MAC algorithms in preference order'),
   serverHostKey: z.array(z.string()).optional().describe('Server host key algorithms'),
   cipher: z.array(z.string()).optional().describe('Cipher list'),
   compress: z.array(z.string()).optional().describe('Compression algorithms'),
@@ -128,7 +139,8 @@ export const rdpBookmarkSchema = {
   ...commonNetworkBookmarkProps,
   host: z.string().describe('RDP host address'),
   port: z.number().optional().describe('RDP port (default 3389)'),
-  domain: z.string().optional().describe('Login domain')
+  domain: z.string().optional().describe('Login domain'),
+  nativeRdp: z.boolean().optional().describe('Windows only: open the bookmark with the local RDP client (mstsc.exe) instead of the built-in one, default is false')
 }
 
 export const ftpBookmarkSchema = {

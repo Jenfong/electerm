@@ -17,14 +17,14 @@ const os = isMac ? 'mac' : isWin ? 'windows' : 'linux'
 const isVersion2OrAbove = compare(version, '2.0.0') >= 0
 
 const userDataPath = {
-  mac: '~/Library/Application\\ Support/electerm/users/default_user',
-  linux: '~/.config/electerm/users/default_user',
-  windows: 'C:\\Users\\your-user-name\\AppData\\Roaming\\electerm\\users\\default_user'
+  mac: '~/Library/Application\\ Support/electerm\\ Space/users/default_user',
+  linux: '~/.config/electerm-space/users/default_user',
+  windows: 'C:\\Users\\your-user-name\\AppData\\Roaming\\electerm-space\\users\\default_user'
 }
 
 const troubleshootContent = {
   runInCommandLine: {
-    mac: '/Applications/electerm.app/Contents/MacOS/electerm',
+    mac: '/Applications/electerm\\ Space.app/Contents/MacOS/electerm\\ Space',
     linux: 'path/to/electerm',
     windows: 'path\\to\\electerm.exe'
   },

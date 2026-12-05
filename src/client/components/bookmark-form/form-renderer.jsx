@@ -1,6 +1,7 @@
 /**
  * Generic form renderer driven by config (flattened path)
  */
+import { sshFormValues, syncSavedSshIdentity } from '../../common/ssh-auth-fields.js'
 import React, { useEffect, useState, useRef } from 'react'
 import { Form, Tabs } from 'antd'
 import message from '../common/message'
@@ -18,6 +19,7 @@ import generate from '../../common/uid'
 import runIdle from '../../common/run-idle'
 import getInitItem from '../../common/init-setting-item'
 import testCon from '../../common/test-connection'
+import getProxy from '../../common/get-proxy'
 import newTerm from '../../common/new-terminal'
 import { isValidIP } from '../../common/is-ip'
 import { action as manateAction } from 'manate'
@@ -46,6 +48,7 @@ export default function FormRenderer ({ config, props, onForm }) {
     const init = config.initValues(props)
     form.resetFields()
     form.setFieldsValue(init)
+    setAuthType(init.authType || authTypeMap.password)
   }, [
     props.currentBookmarkGroupId,
     props.formData?.id,
@@ -135,6 +138,10 @@ export default function FormRenderer ({ config, props, onForm }) {
     let msg = ''
     setTesting(true)
     options = window.store.applyProfileToTabs(options)
+    if (config.key === 'ftp') {
+      options.proxy = getProxy(options, window.store.config)
+      options.readyTimeout = window.store.config.sshReadyTimeout
+    }
     const res = await testCon(options)
       .then(r => r)
       .catch((e) => {
@@ -166,10 +173,7 @@ export default function FormRenderer ({ config, props, onForm }) {
     if (res.enableSsh === false && res.enableSftp === false) {
       return message.warning('SSH and SFTP all disabled')
     }
-    const obj = {
-      ...props.formData,
-      ...res
-    }
+    const obj = config.key === 'ssh' ? sshFormValues(form, res, props.formData) : { ...props.formData, ...res }
     if (!obj.terminalBackground?.terminalBackgroundImagePath) {
       delete obj.terminalBackground
     }
@@ -177,6 +181,7 @@ export default function FormRenderer ({ config, props, onForm }) {
       return test(obj)
     }
     if (evt && evt !== 'connect') {
+      if (config.key === 'ssh') syncSavedSshIdentity(form, obj)
       submit(evt, obj)
     }
     if (evt !== 'save' && evt !== 'saveAndCreateNew') {

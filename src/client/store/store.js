@@ -11,6 +11,7 @@ import appUpgradeExtend from './app-upgrade'
 import bookmarkGroupExtend from './bookmark-group'
 import bookmarkExtend from './bookmark'
 import commonExtend from './common'
+import aiConfigsExtend from './ai-configs'
 import itemExtend from './item'
 import quickCommandExtend from './quick-command'
 import triggerExtend from './trigger'
@@ -27,10 +28,11 @@ import transferExtend from './transfer-list'
 import addressBookmarkExtend from './address-bookmark'
 import widgetsExtend from './widgets'
 import mcpHandlerExtend from './mcp-handler'
+import agentSpaceExtend from './agent-space'
 import workspaceExtend from './workspace'
 import isColorDark from '../common/is-color-dark'
 import { getReverseColor } from '../common/reverse-color'
-import { uniq } from 'lodash-es'
+import { getQuickCommandTags } from '../common/quick-command-groups'
 import deepCopy from 'json-deep-copy'
 import getBrand from '../components/ai/get-brand'
 import {
@@ -95,6 +97,13 @@ class Store {
 
   get config () {
     return deepCopy(window.store._config)
+  }
+
+  get activeAIConfig () {
+    const { aiConfigs, _config } = window.store
+    // A partial sync can replace the list without syncing preferences.
+    const selected = aiConfigs.find(conf => conf.id === _config.activeAIConfigId) || aiConfigs[0]
+    return selected && { ...selected }
   }
 
   get currentQuickCommands () {
@@ -162,14 +171,9 @@ class Store {
   }
 
   get rightPanelTitle () {
-    const {
-      rightPanelTab,
-      config: {
-        baseURLAI,
-        nameAI
-      }
-    } = window.store
+    const { rightPanelTab } = window.store
     if (rightPanelTab === 'ai') {
+      const { baseURLAI, nameAI } = window.store.activeAIConfig || {}
       // A real provider is labelled by its address, so a stale name cannot
       // relabel someone else's endpoint. `nameAI` only fills the gap the URL
       // leaves: getBrand takes the second-to-last hostname label, which a local
@@ -215,15 +219,7 @@ class Store {
   }
 
   get quickCommandTags () {
-    const { quickCommands } = window.store
-    return uniq(
-      quickCommands.reduce((p, q) => {
-        return [
-          ...p,
-          ...(q.labels || [])
-        ]
-      }, [])
-    )
+    return getQuickCommandTags(window.store.quickCommands)
   }
 
   get isTransporting () {
@@ -361,6 +357,7 @@ appUpgradeExtend(Store)
 bookmarkGroupExtend(Store)
 bookmarkExtend(Store)
 commonExtend(Store)
+aiConfigsExtend(Store)
 itemExtend(Store)
 quickCommandExtend(Store)
 triggerExtend(Store)
@@ -377,6 +374,7 @@ transferExtend(Store)
 addressBookmarkExtend(Store)
 widgetsExtend(Store)
 mcpHandlerExtend(Store)
+agentSpaceExtend(Store)
 workspaceExtend(Store)
 
 export const StateStore = Store

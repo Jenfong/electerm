@@ -37,6 +37,7 @@ class StreamableHTTPServerTransport {
     this.server = null
     this.sessionId = null
     this.initialized = false
+    this.sseResponses = new Set()
     // Whether the client advertised the io.modelcontextprotocol/tasks
     // extension — via initialize capabilities or per-request _meta.
     this.clientSupportsTasks = false
@@ -221,7 +222,8 @@ class StreamableHTTPServerTransport {
           try {
             const toolResult = await tool.handler(args, {
               clientSupportsTasks: this.clientSupportsTasks && !!this.server.taskManager,
-              taskManager: this.server.taskManager
+              taskManager: this.server.taskManager,
+              sessionId: this.sessionId
             })
             result = {
               jsonrpc: '2.0',
@@ -301,9 +303,10 @@ class StreamableHTTPServerTransport {
         const heartbeat = setInterval(() => {
           res.write(': ping\n\n')
         }, 15000)
-        // Clean up when the client disconnects
-        req.on('close', () => {
+        this.sseResponses.add(res)
+        res.once('close', () => {
           clearInterval(heartbeat)
+          this.sseResponses.delete(res)
         })
       } else {
         res.status(200).end()
@@ -312,6 +315,9 @@ class StreamableHTTPServerTransport {
   }
 
   async close () {
+    for (const res of this.sseResponses) {
+      res.end()
+    }
     if (this.onclose) this.onclose()
   }
 }

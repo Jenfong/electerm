@@ -218,7 +218,10 @@ export const commonFields = {
   proxyCommand: {
     type: 'input',
     name: 'proxyCommand',
-    label: () => `${e('proxy')} command`,
+    label: 'ProxyCommand',
+    get extra () {
+      return `%h (${e('host')}), %p (${e('port')}), %r (${e('username')}). ${e('A configured proxy URL takes precedence.')}`
+    },
     props: {
       placeholder: 'netbird ssh proxy %h %p',
       maxLength: 1024
@@ -226,8 +229,9 @@ export const commonFields = {
   },
 
   x11: {
-    type: 'x11',
-    name: '__x11__',
+    type: 'switch',
+    name: 'x11',
+    valuePropName: 'checked',
     label: 'x11'
   },
   // this bookmark asks a password manager widget for its password; shown only
@@ -289,15 +293,17 @@ export const commonFields = {
 }
 
 // Common field groups for settings tabs
-export const terminalSettings = [
-  commonFields.terminalType,
-  commonFields.proxy,
-  commonFields.displayRaw,
-  commonFields.fontFamily,
-  commonFields.fontSize,
-  commonFields.keepaliveInterval,
-  commonFields.terminalBackground
-]
+export function getTerminalSettings (...additionalProxyFields) {
+  return [
+    commonFields.terminalType,
+    commonFields.proxy,
+    ...additionalProxyFields,
+    commonFields.displayRaw,
+    commonFields.fontFamily,
+    commonFields.fontSize,
+    commonFields.keepaliveInterval
+  ]
+}
 
 // Line-ending conversion, for the transports that have no pty line discipline
 // in front of them (serial, telnet). Kept in one place so both forms offer the
@@ -333,13 +339,20 @@ export const sshSettings = [
   },
   {
     type: 'switch',
+    name: 'disableRemoteMonitoring',
+    label: () => e('disable') + ' ' + e('monitorBar'),
+    valuePropName: 'checked'
+  },
+  {
+    type: 'switch',
     name: 'ignoreKeyboardInteractive',
     label: () => e('ignoreKeyboardInteractive'),
     valuePropName: 'checked'
   },
+  commonFields.interactiveValues,
   commonFields.enableTerminalImage,
-  ...terminalSettings.slice(0, -1), // All except terminalBackground
-  commonFields.proxyCommand,
+  ...getTerminalSettings(commonFields.proxyCommand),
+  { type: 'sshAlgorithms', name: '__sshAlgorithms__' },
   commonFields.x11,
   commonFields.terminalBackground
 ]
@@ -375,7 +388,6 @@ export const sshAuthFields = [
   commonFields.setEnv,
   commonFields.startDirectoryLocal,
   commonFields.startDirectory,
-  commonFields.interactiveValues,
   commonFields.envLang,
   commonFields.encode,
   commonFields.type

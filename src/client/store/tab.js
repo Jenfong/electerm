@@ -20,6 +20,8 @@ import { action } from 'manate'
 import { shouldCaptureTerminalReloadState } from '../components/terminal/ssh-reload-state.js'
 import dangerousSessionFields from '../common/dangerous-session-fields'
 import { distributeTabsEvenly } from '../common/distribute-tabs'
+import { isNativeRdpTab } from '../components/rdp/native-rdp.js'
+import { publishTabEvent } from '../common/widget-tab-events'
 
 function captureSshSessionState (tab, config) {
   return shouldCaptureTerminalReloadState(tab, config)
@@ -41,6 +43,7 @@ export default Store => {
     store.tabs.forEach(tab => {
       if (tab.host && tab.status !== statusMap.error) {
         tab.status = statusMap.error
+        publishTabEvent('tabStatusChange', tab)
       }
     })
   }
@@ -115,7 +118,7 @@ export default Store => {
       ...oldTab,
       tabCount: store.nextTabCount(),
       id: generate(), // Need to create new ID
-      status: statusMap.processing // Reset status
+      status: isNativeRdpTab(oldTab) ? statusMap.default : statusMap.processing
     }
     delete newTab._reloadState
     // Keepalive is per-session runtime state (the toolbar heartbeat icon /
@@ -123,6 +126,7 @@ export default Store => {
     // reloaded session starts with a fresh terminal that is not sending
     // keepalives, so the flag must not be carried over.
     delete newTab.keepaliveEnabled
+    delete newTab.sshTunnelResults
     if (reloadState) {
       newTab._reloadState = reloadState
     }
@@ -151,6 +155,7 @@ export default Store => {
       store[batchProp] = newTab.id
     }
 
+    publishTabEvent('tabOpen', newTab)
     return newTab
   }
 
@@ -165,7 +170,7 @@ export default Store => {
     })
   }
 
-  Store.prototype.duplicateTab = function (tabId) {
+  Store.prototype.duplicateTab = function (tabId, options) {
     const { store } = window
     const { tabs } = store
 
@@ -181,23 +186,30 @@ export default Store => {
       ...deepCopy(sourceTab),
       id: generate(),
       tabCount: store.nextTabCount(),
-      status: statusMap.processing,
+      status: isNativeRdpTab(sourceTab) ? statusMap.default : statusMap.processing,
       isTransporting: undefined
     }
     delete duplicatedTab._reloadState
     // see reloadTab: keepalive is per-session runtime state, never inherited
     delete duplicatedTab.keepaliveEnabled
+    delete duplicatedTab.sshTunnelResults
     if (sessionState) {
       duplicatedTab._reloadState = sessionState
     }
+    if (options && options.spaceId) duplicatedTab.spaceId = options.spaceId
 
     // Insert the duplicated tab after the source tab
     tabs.splice(targetIndex + 1, 0, duplicatedTab)
     store.updateHistory(duplicatedTab)
 
-    // Set the duplicated tab as current
-    store.activeTabId = duplicatedTab.id
-    store[`activeTabId${sourceTab.batch}`] = duplicatedTab.id
+    // Agent Space copies stay out of the user's visible tab.
+    const keepUserFocus = options && options.focus === false && store.activeTabId
+    if (!keepUserFocus) {
+      store.activeTabId = duplicatedTab.id
+      store[`activeTabId${sourceTab.batch}`] = duplicatedTab.id
+    }
+    publishTabEvent('tabOpen', duplicatedTab)
+    return duplicatedTab.id
   }
 
   // only toggles the flag: the tabs bar renders pinned tabs first,
@@ -364,7 +376,12 @@ export default Store => {
       return
     }
     // Directly update the tab properties
-    Object.assign(tabs[targetIndex], update)
+    const tab = tabs[targetIndex]
+    const previousStatus = tab.status
+    Object.assign(tab, update)
+    if (tab.status !== previousStatus) {
+      publishTabEvent('tabStatusChange', tab)
+    }
   }
 
   Store.prototype.clickTab = function (id, batch) {
@@ -383,7 +400,8 @@ export default Store => {
   Store.prototype.addTab = function (
     newTab = newTerm(),
     index,
-    batch
+    batch,
+    options
   ) {
     if (
       (!newTab.type || newTab.type === 'local') &&
@@ -420,6 +438,7 @@ export default Store => {
     // a brand-new tab must not render as keepalive-on while its terminal
     // is not actually sending keepalives.
     delete newTab.keepaliveEnabled
+    delete newTab.sshTunnelResults
     if (!newTab.id) {
       newTab.id = generate()
     }
@@ -434,10 +453,16 @@ export default Store => {
     } else {
       tabs.push(newTab)
     }
-    store[`activeTabId${batchNum}`] = newTab.id
-    store.activeTabId = newTab.id
-    store.currentLayoutBatch = batchNum
+    // Agent Space tabs are real tabs (they still mount and connect) but must
+    // not become the tab the user is looking at.
+    const keepUserFocus = options && options.focus === false && store.activeTabId
+    if (!keepUserFocus) {
+      store[`activeTabId${batchNum}`] = newTab.id
+      store.activeTabId = newTab.id
+      store.currentLayoutBatch = batchNum
+    }
     store.updateHistory(newTab)
+    publishTabEvent('tabOpen', newTab)
   }
 
   Store.prototype.ipcOpenTab = function (parsed) {

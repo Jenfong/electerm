@@ -1,5 +1,33 @@
 export const defaultAIPresets = [
   {
+    id: 'x6',
+    nameAI: 'x6.ai',
+    baseURLAI: 'https://api.x6.ai/v1',
+    apiPathAI: '/chat/completions',
+    modelAI: 'deepseek/deepseek-flash-discount',
+    pinned: true,
+    authHeaderNameAI: 'Authorization: Bearer',
+    siteUrl: 'https://console.x6.ai/register?code=5LRJSi67',
+    modelAIs: [
+      { value: 'deepseek/deepseek-flash-discount' },
+      { value: 'deepseek/deepseek-v4-pro-discount' }
+    ]
+  },
+  {
+    id: 'shengsuanyun',
+    nameAI: 'Shengsuanyun',
+    baseURLAI: 'https://router.shengsuanyun.com/api/v1',
+    apiPathAI: '/chat/completions',
+    modelAI: 'deepseek/deepseek-v4.1-flash',
+    pinned: true,
+    authHeaderNameAI: 'Authorization: Bearer',
+    siteUrl: 'https://www.shengsuanyun.com/zh/?from=Electerm',
+    modelAIs: [
+      { value: 'deepseek/deepseek-v4.1-flash' },
+      { value: 'deepseek/deepseek-v4-pro' }
+    ]
+  },
+  {
     id: 'infistar',
     nameAI: 'Infistar',
     baseURLAI: 'https://infistar.cc/v1',
@@ -231,7 +259,7 @@ export const defaultAIPresets = [
 ]
 
 export function normalizeAIBaseURL (url) {
-  return (url || '').trim().replace(/\/+$/, '')
+  return typeof url === 'string' ? url.trim().replace(/\/+$/, '') : ''
 }
 
 // A provider can be reachable at several hosts (Infistar's two domains,
@@ -252,6 +280,13 @@ export function findAIPreset (url, presets = defaultAIPresets) {
   const target = normalizeAIBaseURL(url)
   return presets.find(p =>
     getPresetBaseURLs(p).some(u => normalizeAIBaseURL(u) === target))
+}
+
+// Built-in provider endpoints require credentials. An injected preset can
+// opt in when its endpoint also needs a key (for example, electerm desktop).
+export function requiresAIKey (url, customPreset = globalThis.window?.et?.defaultAIPreset) {
+  return !!findAIPreset(url) ||
+    (customPreset?.requiresApiKey === true && !!findAIPreset(url, [customPreset]))
 }
 
 // Suggestions do not constrain the editable model value or saved configurations.

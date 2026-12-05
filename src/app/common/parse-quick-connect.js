@@ -21,7 +21,7 @@
 
 const DANGEROUS_SESSION_FIELDS = require('./dangerous-session-fields')
 
-const SUPPORTED_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', 'ftp', 'http', 'https', 'electerm']
+const SUPPORTED_PROTOCOLS = ['ssh', 'telnet', 'vnc', 'rdp', 'spice', 'serial', 'ftp', 'http', 'https', 'electerm', 'electerm-space']
 
 /**
  * Deny list for opts keys.
@@ -65,7 +65,8 @@ const DEFAULT_PORTS = {
   ftp: 21,
   http: 80,
   https: 443,
-  electerm: 22 // electerm defaults to SSH port
+  electerm: 22, // electerm defaults to SSH port
+  'electerm-space': 22
 }
 
 /**
@@ -126,12 +127,48 @@ const TYPE_DEFAULT_VALUES = {
   local: {}
 }
 
+// Electerm writes raw JSON in quick-connect strings. Its strings can contain
+// '&' and braces, so only the closing brace of the outer object ends opts.
+function rawOptsLength (value) {
+  const browserEncoded = /^\{\s*%/.test(value)
+  const tokens = browserEncoded ? /%([\da-f]{2})|./gi : /./g
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (const token of value.matchAll(tokens)) {
+    const char = token[1] ? String.fromCharCode(parseInt(token[1], 16)) : token[0]
+    if (escaped) {
+      escaped = false
+    } else if (char === '\\' && inString) {
+      escaped = true
+    } else if (char === '"') {
+      inString = !inString
+    } else if (!inString && char === '{') {
+      depth++
+    } else if (!inString && char === '}') {
+      depth--
+      if (depth === 0) return token.index + token[0].length
+    }
+  }
+  return 0
+}
+
+function hasSshIdentity (options) {
+  return Boolean(options.privateKey || options.privateKeyPath || options.certificate || options.certificatePath ||
+    options.identitiesOnly === true || Array.isArray(options.identityFiles))
+}
+
+function inferSshAuthType (values) {
+  if (['password', 'privateKey', 'profiles'].includes(values.authType)) return values.authType
+  return hasSshIdentity(values) && !values.password ? 'privateKey' : 'password'
+}
+
 /**
  * Parse a quick connect string into connection options
  * @param {string} str - The connection string
  * @returns {object|null} - Parsed options or null if invalid
  */
-function parseQuickConnect (str) {
+function parseQuickConnect (str, { defaultAuthType = true } = {}) {
   if (!str || typeof str !== 'string') {
     return null
   }
@@ -146,7 +183,7 @@ function parseQuickConnect (str) {
     const input = trimmed.replace(/\/+$/, '')
 
     // Detect protocol
-    const protocolMatch = input.match(/^(ssh|telnet|vnc|rdp|spice|serial|ftp|https?|electerm):\/\//i)
+    const protocolMatch = input.match(/^(ssh|telnet|vnc|rdp|spice|serial|ftp|https?|electerm-space|electerm):\/\//i)
 
     let protocol = ''
     let connectionString = ''
@@ -190,27 +227,27 @@ function parseQuickConnect (str) {
       return null
     }
 
-    // Extract opts from the connection string before parsing
-    let optsStr = ''
-    const optsMatch = connectionString.match(/[?&]opts=('|")(.+?)('|")$/)
-    if (!optsMatch) {
-      // Try without quotes
-      const optsMatchNoQuote = connectionString.match(/[?&]opts=(\{.+?\})$/)
-      if (optsMatchNoQuote) {
-        optsStr = optsMatchNoQuote[1]
-        connectionString = connectionString.slice(0, optsMatchNoQuote.index)
-      }
-    } else {
-      optsStr = optsMatch[2]
-      connectionString = connectionString.slice(0, optsMatch.index)
-    }
-
-    // Extract query string for web type and electerm type
     let queryStr = ''
+    let optsStr = ''
     const queryMatch = connectionString.match(/\?(.+)$/)
     if (queryMatch) {
       queryStr = queryMatch[1]
       connectionString = connectionString.slice(0, queryMatch.index)
+
+      const prefix = queryStr.match(/(?:^|&)opts=(["']|%22)?(?:\s|%20|\+)*(?=\{|%7[bB])/)
+      if (prefix) {
+        const value = queryStr.slice(prefix.index + prefix[0].length)
+        const quote = prefix[1] || ''
+        const rawLength = value.startsWith('{') ? rawOptsLength(value) : undefined
+        const separator = value.indexOf('&', rawLength)
+        const end = separator < 0 ? value.length : separator
+        const field = value.slice(0, end)
+        const json = field.slice(0, field.length - quote.length).trimEnd()
+        if (field.endsWith(quote) && (rawLength === undefined || rawLength === json.length)) {
+          optsStr = json
+          queryStr = (queryStr.slice(0, prefix.index) + value.slice(end)).replace(/^&/, '')
+        }
+      }
     }
 
     // Parse username:password@host:port
@@ -341,8 +378,9 @@ function parseQuickConnect (str) {
     let finalProtocol = protocol
     let webProtocol = originalProtocol // Store original for web type
 
-    // Handle electerm:// protocol - extract type from query params, default to ssh
-    if (originalProtocol === 'electerm') {
+    // Handle electerm:// and electerm-space:// — type comes from the query, default ssh.
+    // Only electerm-space:// is registered with the OS for this build.
+    if (originalProtocol === 'electerm' || originalProtocol === 'electerm-space') {
       // Parse query params to get type
       const params = new URLSearchParams(queryStr)
       finalProtocol = params.get('type') || params.get('tp') || 'ssh'
@@ -428,6 +466,14 @@ function parseQuickConnect (str) {
     // Parse opts JSON to extend params
     if (optsStr) {
       try {
+        if (/^%7b/i.test(optsStr)) {
+          // Form encoding uses '+' for a space and '%2B' for a literal plus.
+          optsStr = new URLSearchParams('opts=' + optsStr).get('opts')
+        } else if (/^\{\s*%/.test(optsStr)) {
+          // Browser serialization keeps '+' literal. An existing %xx sequence
+          // is indistinguishable from an escape introduced by the browser.
+          optsStr = optsStr.replace(/(?:%[\da-f]{2})+/gi, decodeURIComponent)
+        }
         const extraOpts = JSON.parse(optsStr)
         if (
           extraOpts &&
@@ -456,7 +502,12 @@ function parseQuickConnect (str) {
       Object.keys(typeDefaults).forEach(key => {
         // Only apply default if not already set
         if (opts[key] === undefined) {
-          opts[key] = typeDefaults[key]
+          if (key === 'authType' && !defaultAuthType) return
+          if (key === 'authType' && finalProtocol === 'ssh') {
+            opts.authType = inferSshAuthType(opts)
+          } else {
+            opts[key] = typeDefaults[key]
+          }
         }
       })
     }
@@ -489,6 +540,8 @@ module.exports = {
   parseQuickConnect,
   getDefaultPort,
   getSupportedProtocols,
+  hasSshIdentity,
+  inferSshAuthType,
   SUPPORTED_PROTOCOLS,
   DEFAULT_PORTS,
   TYPE_DEFAULT_VALUES,

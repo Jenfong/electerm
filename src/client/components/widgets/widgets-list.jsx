@@ -1,6 +1,7 @@
 /**
  * widgets list
  */
+import ListItemActions from '../common/list-item-actions'
 import React, { useState, useEffect } from 'react'
 import {
   Button,
@@ -139,6 +140,7 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
     const item = installed.find(w => w.id === result.id)
     if (item) {
       onClickWidget(item)
+      await window.store.startInstalledAssetWidget(item)
     }
   }
 
@@ -240,7 +242,9 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
         >
           {tag}{titleHighlight || e('new')}
         </div>
-        {renderWidgetActions(widget)}
+        <ListItemActions>
+          {renderWidgetActions(widget)}
+        </ListItemActions>
       </div>
     )
   }
@@ -269,7 +273,7 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
         <div className='pd1y'>
           <Input.Search
             type='text'
-            placeholder='Search widgets...'
+            placeholder={e('search')}
             value={keyword}
             onChange={handleSearch}
             className='form-control'
@@ -292,7 +296,7 @@ export default auto(function WidgetsList ({ activeItemId, store, onClickItem }) 
       },
       {
         key: 'online',
-        label: 'Online',
+        label: e('online'),
         children: null
       },
       {

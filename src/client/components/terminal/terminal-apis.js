@@ -3,12 +3,14 @@
  */
 
 import fetch from '../../common/fetch-from-server'
+import { ownSession } from './terminal-transport.js'
 
-export function createTerm (body) {
-  return fetch({
+export async function createTerm (body, signal) {
+  const session = await fetch({
     body,
     action: 'create-terminal'
   })
+  return ownSession(session, window.et, signal)
 }
 
 export function runCmd (pid, cmd, options) {
@@ -26,6 +28,10 @@ export function execCmd (pid, cmd, timeoutMs, options) {
     timeoutMs,
     action: 'exec-cmd'
   }, options)
+}
+
+export function manageSshTunnel (pid, request) {
+  return fetch({ action: 'manage-ssh-tunnel', pid, request })
 }
 
 export function resizeTerm (pid, cols, rows) {

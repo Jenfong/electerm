@@ -23,7 +23,6 @@ const e = window.translate
 
 export default function Sidebar (props) {
   const {
-    height,
     upgradeInfo,
     settingTab,
     settingItem,
@@ -41,6 +40,8 @@ export default function Sidebar (props) {
     showInfoModal,
     sidebarPanelTab,
     openWidgetsModal,
+    agentSpaceCount,
+    agentSpaceStamp,
     zoom,
     leftSideBarIcons,
     widgetInstancesLength,
@@ -83,8 +84,17 @@ export default function Sidebar (props) {
   // then instantly re-closed the panel on the next bookmark-icon click.
   useEffect(() => {
     document.addEventListener('click', handleClickOutside)
+    let timer = null
+    const refresh = () => {
+      if (window.store && window.store.refreshAgentSpaces) {
+        window.store.refreshAgentSpaces()
+      }
+    }
+    refresh()
+    timer = setInterval(refresh, 2000)
     return () => {
       document.removeEventListener('click', handleClickOutside)
+      clearInterval(timer)
     }
   }, [])
 
@@ -140,8 +150,7 @@ export default function Sidebar (props) {
   const sidebarProps = {
     className: `sidebar type-${openedSideBar}${leftSideBarWidth === 0 ? ' collapsed' : ''}`,
     style: {
-      width: leftSideBarWidth,
-      height
+      width: leftSideBarWidth
     }
   }
   const transferProps = {
@@ -170,6 +179,7 @@ export default function Sidebar (props) {
           widgetsActive={widgetsActive}
           isSyncingSetting={isSyncingSetting}
           widgetInstancesLength={widgetInstancesLength}
+          agentSpaceCount={agentSpaceCount}
         />
         <TransferList {...transferProps} />
         <SideIcon
@@ -234,6 +244,8 @@ export default function Sidebar (props) {
           pinned={pinnedActive}
           sidebarPanelTab={sidebarPanelTab}
           isMobile={isMobile}
+          agentSpaceCount={agentSpaceCount}
+          agentSpaceStamp={agentSpaceStamp}
         />
       </SidePanel>
     </div>
