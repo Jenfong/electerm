@@ -49,7 +49,16 @@ export function pageSettings () {
     'customCss', 'keyword2FA', 'execWindows', 'execLinux', 'execMac', 'startDirectoryLocal',
     'terminalWordSeparator', 'shiftEnterMode', 'terminalBackgroundTextColor'
   ]
-  const font = { ...string, description: 'Comma-separated font families', suggestions: () => et.fonts || [] }
+  const font = {
+    ...string,
+    description: 'Comma-separated font families',
+    suggestions: () => {
+      if (!et.fonts && window.store && window.store.loadFontList) {
+        window.store.loadFontList()
+      }
+      return et.fonts || []
+    }
+  }
   return {
     ...Object.fromEntries(toggles.map(k => [k, bool])),
     ...Object.fromEntries(textFields.map(k => [k, string])),

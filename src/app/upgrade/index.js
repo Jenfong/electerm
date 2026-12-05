@@ -13,6 +13,7 @@ const compare = require('../common/version-compare')
 const { dbAction } = require('../lib/db')
 const _ = require('../lib/lodash.js')
 const initData = require('./init-db')
+const { importOfficialUserData } = require('../lib/import-official-data')
 const { updateDBVersion } = require('./version-upgrade')
 const emptyVersion = '0.0.0'
 const versionQuery = {
@@ -58,6 +59,20 @@ async function seedIfEmpty () {
   const dbVersion = await getDBVersion()
   log.info('database version:', dbVersion)
   if (dbVersion !== emptyVersion) {
+    return false
+  }
+  let imported = { copiedRows: 0 }
+  try {
+    imported = await importOfficialUserData({ mode: 'first-run', dbAction })
+  } catch (e) {
+    log.error('official import failed', e && e.message)
+  }
+  if (imported && imported.copiedRows > 0) {
+    if (await getDBVersion() === emptyVersion) {
+      await updateDBVersion(packVersion)
+    }
+    // Leave the normal upgrade check in charge. Returning true would tell
+    // that check the profile was just seeded and skip migrations.
     return false
   }
   await initData()

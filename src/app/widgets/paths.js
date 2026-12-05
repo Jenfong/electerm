@@ -1,28 +1,18 @@
 /**
  * Where user-installed widgets live: <data dir>/widgets/<id>/.
  *
- * The data dir is the same one the db uses (see lib/db.js): DATA_PATH wins,
- * else appData/electerm. Resolved lazily and defensively, because these modules
- * are also required from unit tests where electron is not loaded.
+ * The data dir is electerm Space's own root (see common/data-paths.js), never
+ * official electerm's appData/electerm folder.
  */
 
 const fs = require('fs')
-const os = require('os')
 const path = require('path')
 
 const WIDGETS_DIR_NAME = 'widgets'
 const WIDGET_ID_PATTERN = /^[a-z0-9-]+$/
 
 function getDataDir () {
-  if (process.env.DATA_PATH) {
-    return process.env.DATA_PATH
-  }
-  try {
-    const { appPath } = require('../common/app-props')
-    return path.join(appPath, 'electerm')
-  } catch (e) {
-    return path.join(os.tmpdir(), 'electerm')
-  }
+  return require('../common/data-paths').getSpaceDataDir()
 }
 
 function getUserWidgetDir () {

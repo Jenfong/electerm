@@ -318,7 +318,6 @@ export default (Store) => {
       )
       ext.initLoadingData = false
       Object.assign(store, ext)
-      store.loadFontList()
       store.fetchItermThemes()
       initWidgetAssets()
       store.openInitSessions()

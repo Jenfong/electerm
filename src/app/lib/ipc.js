@@ -344,6 +344,10 @@ function initIpc () {
     safeEncrypt: (str) => safeEncrypt(str),
     safeDecrypt: (str) => safeDecrypt(str),
     dbAction,
+    importOfficialUserData: (opts) => require('./import-official-data').importOfficialUserData({
+      ...(opts || {}),
+      mode: 'merge'
+    }),
     loadInitData,
     getScreenSize,
     closeApp: (closeAction = '') => {

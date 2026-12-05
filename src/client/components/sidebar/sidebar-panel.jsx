@@ -6,6 +6,7 @@ import { memo, useState, lazy, Suspense } from 'react'
 import BookmarkWrap from './bookmark'
 import History from './history'
 import AgentSpaces from './agent-spaces'
+import OfficialImport from './official-import'
 import { Tabs, Tooltip } from 'antd'
 import LazyBoundary from '../common/lazy-boundary'
 import {
@@ -142,7 +143,12 @@ export default memo(function SidebarPanel (props) {
       </div>
       {
         sidebarPanelTab === 'bookmarks'
-          ? <BookmarkWrap {...props} />
+          ? (
+            <>
+              <OfficialImport />
+              <BookmarkWrap {...props} />
+            </>
+            )
           : sidebarPanelTab === 'spaces'
             ? <AgentSpaces />
             : <History store={store} />
