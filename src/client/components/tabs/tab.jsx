@@ -592,6 +592,9 @@ class Tab extends Component {
                     />
                   )
                 }
+                {tab.spaceId
+                  ? <span className='mg1r tab-space-tag'>Space</span>
+                  : null}
                 <span className='mg1r tab-title-text'>{title}</span>
               </span>
             </div>

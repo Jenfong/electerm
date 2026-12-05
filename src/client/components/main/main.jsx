@@ -254,7 +254,11 @@ export default auto(function Index (props) {
     pinned,
     isMobile: store.isMobile,
     leftSideBarIcons: config.leftSideBarIcons,
-    widgetInstancesLength: widgetInstances.length
+    widgetInstancesLength: widgetInstances.length,
+    agentSpaceCount: store.agentSpaces.length,
+    agentSpaceStamp: store.agentSpaces.map(space => {
+      return space.spaceId + ':' + space.state + ':' + space.inputLock + ':' + space.tabCount
+    }).join('|') + ':' + store.tabs.map(tab => tab.id + (tab.spaceId || '') + (tab.pane || '')).join(',')
   }
 
   const infoModalProps = {

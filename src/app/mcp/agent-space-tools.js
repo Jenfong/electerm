@@ -230,6 +230,78 @@ function registerSpaceTools (self) {
   const server = self.mcpServer
 
   server.registerTool(
+    'space_use',
+    {
+      description: 'Start or resume an Agent Space by task name. Reuses an unbound space with that name. A name another live session still holds creates a separate space, so two agents do not share tabs.',
+      inputSchema: {
+        name: z.string().describe('Human-readable task name'),
+        ownerAgentId: z.string().optional().describe('Caller identity, not an authorization secret'),
+        idleTimeoutMs: z.number().optional().describe('Close an unbound, unwatched space after this idle time. 0 disables. Default 1800000'),
+        gracePeriodMs: z.number().optional().describe('How long a disconnected space can still be resumed. Default 300000')
+      }
+    },
+    async (args, extra) => {
+      const result = self.spaces.useOrCreate({
+        name: args.name,
+        ownerAgentId: args.ownerAgentId,
+        sessionId: sessionIdOf(extra),
+        idleTimeoutMs: args.idleTimeoutMs,
+        gracePeriodMs: args.gracePeriodMs
+      })
+      const space = result.space
+      return toolText({
+        spaceId: space.spaceId,
+        name: space.name,
+        state: space.state,
+        created: result.created,
+        resumed: result.resumed,
+        nameInUse: result.nameInUse,
+        tabs: Array.from(space.tabIds),
+        mcpSessionId: sessionIdOf(extra)
+      })
+    }
+  )
+
+  server.registerTool(
+    'space_finish',
+    {
+      description: 'End the task. Closes this space\'s tabs. keepTabIds stay open and leave the space, so the user keeps them. Tabs that were never in the space are not closed.',
+      inputSchema: {
+        spaceId: z.string().optional().describe('Defaults to the space bound to this session'),
+        keepTabIds: z.array(z.string()).optional().describe('Tab ids in this space to leave open for the user')
+      }
+    },
+    async (args, extra) => {
+      const space = self.spaces.resolveSpace({
+        sessionId: sessionIdOf(extra),
+        spaceId: args.spaceId
+      })
+      const plan = self.spaces.planFinish(space, args.keepTabIds)
+      for (const tabId of plan.closeTabIds) {
+        await self.sendToRenderer('tool-call', {
+          toolName: 'close_tab',
+          args: { tabId }
+        })
+        self.spaces.forgetTab(space, tabId)
+      }
+      if (plan.keepTabIds.length) {
+        await self.sendToRenderer('tool-call', {
+          toolName: 'space_release_tabs',
+          args: { tabIds: plan.keepTabIds }
+        })
+        for (const tabId of plan.keepTabIds) self.spaces.forgetTab(space, tabId)
+      }
+      self.spaces.close(space)
+      return toolText({
+        closed: true,
+        spaceId: plan.spaceId,
+        closedTabs: plan.closeTabIds,
+        keptTabs: plan.keepTabIds
+      })
+    }
+  )
+
+  server.registerTool(
     'space_create',
     {
       description: 'Create an Agent Space and bind it to this MCP session. Later calls from this session default to the space.',

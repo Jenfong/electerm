@@ -1511,6 +1511,45 @@ class ElectermMCPServer {
     })
   }
 
+  // What the Spaces sidebar reads. Empty when Agent Space is off.
+  agentSpaceCatalog () {
+    if (!this.config.agentSpaceMode || !this.spaces) {
+      return { enabled: false, spaces: [] }
+    }
+    return { enabled: true, spaces: this.spaces.catalog() }
+  }
+
+  // User actions from the app. These do not require an MCP session, and they
+  // do not call back into the renderer (the click handler is already there).
+  agentSpaceUserOp (action, spaceId, extra) {
+    if (!this.config.agentSpaceMode || !this.spaces) {
+      throw new Error('Agent Space is off')
+    }
+    const space = this.spaces.spaces.get(spaceId)
+    if (!space || space.state === 'closed') {
+      throw new Error('Agent Space is not open')
+    }
+    if (action === 'watch') {
+      this.spaces.markWatched(space)
+      const row = this.spaces.catalog().find(item => item.spaceId === spaceId)
+      return row
+    }
+    if (action === 'takeover') {
+      const policy = this.spaces.takeover(space)
+      return { spaceId, policy }
+    }
+    if (action === 'handback') {
+      const policy = this.spaces.handback(space, undefined, 'auto')
+      return { spaceId, policy }
+    }
+    if (action === 'finish') {
+      const plan = this.spaces.planFinish(space, extra && extra.keepTabIds)
+      this.spaces.close(space)
+      return plan
+    }
+    throw new Error(`Unknown Agent Space action: ${action}`)
+  }
+
   // Stop the MCP server
   async stop () {
     if (this._spaceSweep) {
@@ -1579,7 +1618,9 @@ function widgetRun (instanceConfig, ctx = {}) {
   return {
     instanceId: mcpServer.instanceId,
     start: () => mcpServer.start(),
-    stop: () => mcpServer.stop()
+    stop: () => mcpServer.stop(),
+    agentSpaceCatalog: () => mcpServer.agentSpaceCatalog(),
+    agentSpaceUserOp: (action, spaceId, extra) => mcpServer.agentSpaceUserOp(action, spaceId, extra)
   }
 }
 

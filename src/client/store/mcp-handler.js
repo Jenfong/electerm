@@ -233,6 +233,9 @@ export default Store => {
         case 'space_open_tab':
           result = store.mcpOpenSpaceTab(args)
           break
+        case 'space_release_tabs':
+          result = store.mcpReleaseSpaceTabs(args)
+          break
 
         // Terminal operations
         case 'send_terminal_command':
@@ -817,6 +820,21 @@ export default Store => {
       type: data.type,
       message: `Opened ${data.type || 'local'} tab`
     }
+  }
+
+  // Tabs the agent finished and asked to keep. They leave the space and
+  // become ordinary user tabs. Nothing else is closed here.
+  Store.prototype.mcpReleaseSpaceTabs = function (args) {
+    const { store } = window
+    const ids = Array.isArray(args.tabIds) ? args.tabIds : []
+    const released = []
+    for (const id of ids) {
+      const tab = store.tabs.find(item => item.id === id)
+      if (!tab) continue
+      delete tab.spaceId
+      released.push(id)
+    }
+    return { released }
   }
 
   // ==================== Terminal APIs ====================

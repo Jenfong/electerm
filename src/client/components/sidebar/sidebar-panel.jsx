@@ -5,6 +5,7 @@
 import { memo, useState, lazy, Suspense } from 'react'
 import BookmarkWrap from './bookmark'
 import History from './history'
+import AgentSpaces from './agent-spaces'
 import { Tabs, Tooltip } from 'antd'
 import LazyBoundary from '../common/lazy-boundary'
 import {
@@ -25,7 +26,7 @@ const MultiSelectModal = lazy(() => import('../common/multi-select-modal'))
 const e = window.translate
 
 export default memo(function SidebarPanel (props) {
-  const { sidebarPanelTab, pinned, isMobile } = props
+  const { sidebarPanelTab, pinned, isMobile, agentSpaceCount } = props
   const { store } = window
   const [openSelectModal, setOpenSelectModal] = useState(false)
   const prps = {
@@ -46,6 +47,11 @@ export default memo(function SidebarPanel (props) {
       {
         key: 'history',
         label: e('history'),
+        children: null
+      },
+      {
+        key: 'spaces',
+        label: agentSpaceCount ? `Spaces ${agentSpaceCount}` : 'Spaces',
         children: null
       }
     ]
@@ -105,6 +111,7 @@ export default memo(function SidebarPanel (props) {
   return (
     <div
       className='sidebar-panel bookmarks-panel animate-fast'
+      data-agent-spaces={props.agentSpaceStamp || ''}
     >
       <div className='sidebar-pin-top'>
         <div className='pd1y pd2t pd2x sidebar-panel-control'>
@@ -136,7 +143,9 @@ export default memo(function SidebarPanel (props) {
       {
         sidebarPanelTab === 'bookmarks'
           ? <BookmarkWrap {...props} />
-          : <History store={store} />
+          : sidebarPanelTab === 'spaces'
+            ? <AgentSpaces />
+            : <History store={store} />
       }
       {openSelectModal && (
         <LazyBoundary>

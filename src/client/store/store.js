@@ -28,6 +28,7 @@ import transferExtend from './transfer-list'
 import addressBookmarkExtend from './address-bookmark'
 import widgetsExtend from './widgets'
 import mcpHandlerExtend from './mcp-handler'
+import agentSpaceExtend from './agent-space'
 import workspaceExtend from './workspace'
 import isColorDark from '../common/is-color-dark'
 import { getReverseColor } from '../common/reverse-color'
@@ -373,6 +374,7 @@ transferExtend(Store)
 addressBookmarkExtend(Store)
 widgetsExtend(Store)
 mcpHandlerExtend(Store)
+agentSpaceExtend(Store)
 workspaceExtend(Store)
 
 export const StateStore = Store

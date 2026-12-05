@@ -84,6 +84,94 @@ class SpaceManager {
     return { space, tabId: space.activeTabId }
   }
 
+  // Resume an unbound space with this task name, or create one.
+  // A space another live session still holds is left alone, so two agents
+  // that pick the same name do not share tabs.
+  useOrCreate ({
+    name,
+    ownerAgentId,
+    sessionId,
+    idleTimeoutMs,
+    gracePeriodMs
+  } = {}) {
+    const taskName = String(name || '').trim()
+    if (!taskName) {
+      throw new SpaceError('SPACE_REQUIRED', 'A task name is required')
+    }
+    const matches = []
+    for (const space of this.spaces.values()) {
+      if (space.state === 'closed' || space.name !== taskName) continue
+      matches.push(space)
+    }
+    const mine = matches.find(space => sessionId && space.boundSessions.has(sessionId))
+    if (mine) {
+      mine.disconnectedAt = 0
+      mine.lastActivityAt = Date.now()
+      if (mine.state === 'idle') mine.state = 'active'
+      return { space: mine, created: false, resumed: false, nameInUse: false }
+    }
+    const free = matches
+      .filter(space => space.boundSessions.size === 0)
+      .sort((a, b) => (b.lastActivityAt || 0) - (a.lastActivityAt || 0))[0]
+    if (free) {
+      this.bindSession(free, sessionId)
+      free.disconnectedAt = 0
+      free.state = 'active'
+      free.lastActivityAt = Date.now()
+      return { space: free, created: false, resumed: true, nameInUse: false }
+    }
+    const space = this.create({
+      name: taskName,
+      ownerAgentId,
+      sessionId,
+      idleTimeoutMs,
+      gracePeriodMs
+    })
+    return {
+      space,
+      created: true,
+      resumed: false,
+      nameInUse: matches.some(item => item.boundSessions.size > 0)
+    }
+  }
+
+  // Which of this space's tabs to close, and which to hand to the user.
+  // Does not close anything. A tab id outside the space is refused before
+  // any tab is touched.
+  planFinish (space, keepTabIds) {
+    const keep = []
+    const requested = Array.isArray(keepTabIds) ? keepTabIds : []
+    for (const tabId of requested) {
+      if (!space.tabIds.has(tabId)) {
+        throw new SpaceError(
+          'TAB_NOT_IN_SPACE',
+          `tab ${tabId} is not in space ${space.spaceId}`
+        )
+      }
+      if (!keep.includes(tabId)) keep.push(tabId)
+    }
+    const keepSet = new Set(keep)
+    const closeTabIds = []
+    for (const tabId of space.tabIds) {
+      if (!keepSet.has(tabId)) closeTabIds.push(tabId)
+    }
+    return { spaceId: space.spaceId, closeTabIds, keepTabIds: keep }
+  }
+
+  catalog () {
+    const rows = []
+    for (const space of this.spaces.values()) {
+      if (space.state === 'closed') continue
+      rows.push({
+        ...this.summary(space),
+        activeTabId: space.activeTabId || '',
+        tabIds: Array.from(space.tabIds),
+        bound: space.boundSessions.size > 0
+      })
+    }
+    return rows
+  }
+
   create ({
     name,
     ownerAgentId,

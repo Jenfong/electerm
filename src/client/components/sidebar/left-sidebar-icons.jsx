@@ -40,7 +40,8 @@ export default function LeftSidebarIcons (props) {
     syncActive,
     widgetsActive,
     isSyncingSetting,
-    widgetInstancesLength
+    widgetInstancesLength,
+    agentSpaceCount
   } = props
 
   const ids = normalizeLeftSideBarIcons(iconIds)
@@ -75,13 +76,21 @@ export default function LeftSidebarIcons (props) {
     bookmarks: (
       <SideIcon
         key='bookmarks'
-        title={e(settingMap.bookmarks)}
+        title={agentSpaceCount ? `${e(settingMap.bookmarks)} · ${agentSpaceCount} Agent Spaces` : e(settingMap.bookmarks)}
         active={bookmarksActive}
       >
-        <BookOutlined
-          onClick={handleClickBookmark}
-          className='font20 iblock control-icon bookmark-sidebar-toggle'
-        />
+        <Badge
+          count={agentSpaceCount || 0}
+          size='small'
+          offset={[0, 0]}
+          color='green'
+          overflowCount={99}
+        >
+          <BookOutlined
+            onClick={handleClickBookmark}
+            className='font20 iblock control-icon bookmark-sidebar-toggle'
+          />
+        </Badge>
       </SideIcon>
     ),
     terminalThemes: (
