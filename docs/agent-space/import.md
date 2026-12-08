@@ -2,7 +2,9 @@
 
 electerm Space 的数据库在自己的 userData 里（打包后的 macOS 一般是 `~/Library/Application Support/electerm Space/users/`）。官方 electerm 的数据库仍在 `~/Library/Application Support/electerm/users/`（Linux 是 `~/.config/electerm`，Windows 是 `%APPDATA%\electerm`）。两边不再写同一个目录。
 
-第一次启动如果 Space 还是空的，会自动复制官方目录里的用户内容。侧栏书签页的 **Copy official bookmarks** 可以再复制一次：只补 Space 里还没有的记录，不覆盖已经改过的。
+第一次启动如果 Space 还是空的（`electerm_data.db` 里没有 version），会自动复制。20e00dcd 会在写入任何行之前去读钥匙串，官方数据库被占用时启动会停在那里，所以明文表也是 0 行。现在先把明文表和 `electerm_data` 里的明文键写入 Space，再解密 `enc:v2:safe:`。官方文件只做字节复制，`VACUUM INTO` 跑在临时副本上，不打开官方库的写连接。
+
+侧栏书签页的 **Copy official bookmarks** 可以再复制一次：只补 Space 里还没有的记录，不覆盖已经改过的。空库再启动也会再试。
 
 复制的内容：`users/` 下的书签、分组、快速命令、配置、主题、历史、配置文件、工作区，以及 `icons/`、`ai-chat/`、`widgets/`。不复制 Cache、GPUCache、Cookies、SingletonLock 这类 Electron 运行时文件。
 

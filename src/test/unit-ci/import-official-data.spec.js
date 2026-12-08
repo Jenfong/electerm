@@ -187,6 +187,61 @@ describe('import official electerm data', () => {
   })
 })
 
+describe('plaintext is copied before keychain decrypt', () => {
+  test('groups land even if the key lookup throws, and a v2:safe bookmark decrypts after', async () => {
+    const official = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-plain-'))
+    const space = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-plain-space-'))
+    const user = path.join(official, 'users', 'default_user')
+    fs.mkdirSync(user, { recursive: true })
+    const password = 'keychain-password'
+    const key = deriveKey(password)
+    const iv = Buffer.alloc(16, 0x20)
+    const cipher = crypto.createCipheriv('aes-128-cbc', key, iv)
+    const body = Buffer.concat([
+      cipher.update(JSON.stringify({ title: 'locked-host', host: 'locked.example' }), 'utf8'),
+      cipher.final()
+    ])
+    const stored = 'enc:v2:safe:' + Buffer.concat([Buffer.from('v10'), body]).toString('base64')
+    const main = new DatabaseSync(path.join(user, 'electerm.db'))
+    main.exec('CREATE TABLE bookmarks (_id TEXT PRIMARY KEY, data TEXT)')
+    main.exec('CREATE TABLE bookmarkGroups (_id TEXT PRIMARY KEY, data TEXT)')
+    main.prepare('INSERT INTO bookmarks VALUES (?, ?)').run('bm-locked', stored)
+    main.prepare('INSERT INTO bookmarkGroups VALUES (?, ?)').run('grp-prod', JSON.stringify({ title: 'prod' }))
+    main.close()
+    const before = fs.readdirSync(user).sort()
+    const db = createDb(space, 'default_user', {
+      dataRoot: space,
+      enc: (value) => Buffer.from(value).toString('base64'),
+      dec: (value) => Buffer.from(value, 'base64').toString('utf8')
+    })
+    let sawGroup = false
+    const result = await importOfficialUserData({
+      officialRoot: official,
+      spaceRoot: space,
+      dbAction: db.dbAction,
+      mode: 'first-run',
+      loadPasswords: async () => {
+        const group = await db.dbAction('bookmarkGroups', 'findOne', { _id: 'grp-prod' })
+        sawGroup = !!(group && group.title === 'prod')
+        return [password]
+      }
+    })
+    assert.equal(sawGroup, true)
+    assert.equal(result.copiedRows, 2)
+    assert.equal(result.unreadableRows, 0)
+    const group = await db.dbAction('bookmarkGroups', 'findOne', { _id: 'grp-prod' })
+    assert.equal(group.title, 'prod')
+    const bookmark = await db.dbAction('bookmarks', 'findOne', { _id: 'bm-locked' })
+    assert.equal(bookmark.title, 'locked-host')
+    assert.equal(bookmark.host, 'locked.example')
+    const raw = fs.readFileSync(path.join(space, 'users', 'default_user', 'electerm.db'))
+    assert.equal(raw.includes(Buffer.from('locked-host')), false)
+    assert.deepEqual(fs.readdirSync(user).sort(), before)
+    fs.rmSync(official, { recursive: true, force: true })
+    fs.rmSync(space, { recursive: true, force: true })
+  })
+})
+
 describe('import timing', () => {
   test('copies a few thousand bookmarks without the cache tree', async () => {
     const official = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-bench-'))

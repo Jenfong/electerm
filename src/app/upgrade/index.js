@@ -67,6 +67,11 @@ async function seedIfEmpty () {
   } catch (e) {
     log.error('official import failed', e && e.message)
   }
+  log.info(
+    'official import copied=' + (imported.copiedRows || 0) +
+    ' unreadable=' + (imported.unreadableRows || 0) +
+    (imported.reason ? ' reason=' + imported.reason : '')
+  )
   if (imported && imported.copiedRows > 0) {
     if (await getDBVersion() === emptyVersion) {
       await updateDBVersion(packVersion)

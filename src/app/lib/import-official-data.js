@@ -43,8 +43,12 @@ const AES_IV = Buffer.alloc(16, 0x20)
 
 const KEYCHAIN_IDENTITIES = [
   ['electerm Safe Storage', 'electerm Key'],
+  ['electerm Safe Storage', 'electerm'],
+  ['Electerm Safe Storage', 'Electerm Key'],
   ['Chromium Safe Storage', 'Chromium Key']
 ]
+const SNAPSHOT_TIMEOUT_MS = 1500
+const KEYCHAIN_TIMEOUT_MS = 4000
 
 const EXTRA_DIRS = ['icons', 'ai-chat', 'widgets']
 
@@ -91,9 +95,13 @@ function readKeychainPassword (service, account) {
       '-s', service,
       '-a', account,
       '-w'
-    ], { encoding: 'utf8', timeout: 20000 })
-    if (res.status !== 0) return null
-    const password = String(res.stdout || '').trim()
+    ], {
+      encoding: 'utf8',
+      timeout: KEYCHAIN_TIMEOUT_MS,
+      stdio: ['ignore', 'pipe', 'ignore']
+    })
+    if (!res || res.status !== 0 || res.error) return null
+    const password = String(res.stdout || '').replace(/\n$/, '')
     return password || null
   } catch (e) {
     return null
@@ -126,30 +134,49 @@ function decodeStored (stored, passwords) {
   if (text.startsWith(ENC_PREFIX)) text = text.slice(ENC_PREFIX.length)
   const plain = parseJson(text)
   if (plain) return { ok: true, value: plain }
+  // Official rows are enc:v2:safe:<base64 of v10 ciphertext>. Space's own
+  // safeStorage key cannot read those, so try the official keychain password
+  // and do not pass the ciphertext to safeDecrypt (that logs a decrypt error).
+  if (text.startsWith('v2:safe:')) {
+    const payload = text.slice('v2:safe:'.length)
+    const bytes = Buffer.from(payload, 'base64')
+    if (bytes.length && passwords) {
+      for (const password of passwords) {
+        const decoded = decryptV10(bytes, password)
+        const json = parseJson(decoded)
+        if (json) return { ok: true, value: json }
+      }
+    }
+    return { ok: false }
+  }
   const viaSpace = safeDecrypt(text)
   const spaceJson = parseJson(viaSpace)
   if (spaceJson) return { ok: true, value: spaceJson }
-  let bytes = null
-  const payload = text.startsWith('v2:safe:') ? text.slice('v2:safe:'.length) : text
-  try {
-    bytes = Buffer.from(payload, 'base64')
-  } catch (e) {
-    bytes = null
-  }
-  if (bytes && passwords) {
-    for (const password of passwords) {
-      const decoded = decryptV10(bytes, password)
-      const json = parseJson(decoded)
-      if (json) return { ok: true, value: json }
-    }
-  }
   return { ok: false }
 }
 
+function copySidecar (sourcePath, destPath) {
+  fs.copyFileSync(sourcePath, destPath)
+  for (const suffix of ['-wal', '-shm']) {
+    const side = sourcePath + suffix
+    if (!fs.existsSync(side)) continue
+    try {
+      fs.copyFileSync(side, destPath + suffix)
+    } catch (e) {
+      // A missing sidecar is fine. A failure to read it must not write the source.
+    }
+  }
+}
+
+// Never open the official database path. A running electerm holds its lock,
+// and VACUUM INTO on that file can stall startup before any row is written.
+// The bytes are copied out, then VACUUM INTO runs only on the private copy.
 function snapshotSqlite (sourcePath) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'electerm-space-import-'))
+  const copied = path.join(dir, 'copied.db')
   const dest = path.join(dir, 'snap.db')
-  const db = new DatabaseSync(sourcePath, { readOnly: true })
+  copySidecar(sourcePath, copied)
+  const db = new DatabaseSync(copied, { readOnly: true, timeout: SNAPSHOT_TIMEOUT_MS })
   try {
     const escaped = dest.replace(/'/g, "''")
     db.exec(`VACUUM INTO '${escaped}'`)
@@ -157,6 +184,12 @@ function snapshotSqlite (sourcePath) {
     db.close()
   }
   return { dir, dest }
+}
+
+function isEncryptedStored (data) {
+  return typeof data === 'string' && (
+    data.startsWith(ENC_PREFIX) || data.startsWith('v2:safe:')
+  )
 }
 
 function readSqliteTable (snapPath, table) {
@@ -291,7 +324,7 @@ async function importUser (officialRoot, spaceRoot, userName, options) {
   const dbAction = handle.dbAction
 
   async function take (table, rows) {
-    counts[table] = emptyCounts()
+    if (!counts[table]) counts[table] = emptyCounts()
     await importRows(dbAction, table, rows, passwords, options.mode, counts[table])
   }
 
@@ -299,27 +332,52 @@ async function importUser (officialRoot, spaceRoot, userName, options) {
     const snaps = []
     const load = (file) => {
       if (!file || !fs.existsSync(file)) return null
-      const snap = snapshotSqlite(file)
-      snaps.push(snap)
-      return snap.dest
+      try {
+        const snap = snapshotSqlite(file)
+        snaps.push(snap)
+        return snap.dest
+      } catch (e) {
+        return null
+      }
     }
     try {
       const dataSnap = load(sources.data)
       const mainSnap = load(sources.main)
-      if (dataSnap) {
-        const rows = readSqliteTable(dataSnap, DATA_ID)
-        const encrypted = rows.some(row => typeof row.data === 'string' && row.data.includes(ENC_PREFIX))
-        if (encrypted && !passwords.length && !options._passwordsLoaded) {
-          passwords = officialPasswords()
-          if (options.shared) options.shared.passwords = passwords
-          options._passwordsLoaded = true
-        }
-        await take(DATA_ID, rows)
-      }
+      const batches = []
+      if (dataSnap) batches.push([DATA_ID, readSqliteTable(dataSnap, DATA_ID)])
       if (mainSnap) {
         for (const table of USER_TABLES) {
-          await take(table, readSqliteTable(mainSnap, table))
+          batches.push([table, readSqliteTable(mainSnap, table)])
         }
+      }
+      const plain = []
+      const locked = []
+      for (const [table, rows] of batches) {
+        const openRows = []
+        const closedRows = []
+        for (const row of rows) {
+          if (isEncryptedStored(row.data) || isEncryptedStored(row._encdata)) closedRows.push(row)
+          else openRows.push(row)
+        }
+        plain.push([table, openRows])
+        locked.push([table, closedRows])
+      }
+      for (const [table, rows] of plain) await take(table, rows)
+      const needsKey = locked.some(([, rows]) => rows.length)
+      if (needsKey && !passwords.length && !options._passwordsLoaded) {
+        try {
+          passwords = options.loadPasswords
+            ? await options.loadPasswords()
+            : officialPasswords()
+        } catch (e) {
+          passwords = []
+        }
+        passwords = passwords || []
+        if (options.shared) options.shared.passwords = passwords
+        options._passwordsLoaded = true
+      }
+      for (const [table, rows] of locked) {
+        if (rows.length) await take(table, rows)
       }
     } finally {
       for (const snap of snaps) {
@@ -397,7 +455,7 @@ async function importOfficialUserData (options = {}) {
   const dbAction = options.dbAction || require('./db').dbAction
   if (options.mode !== 'merge') {
     const marker = await dbAction('data', 'findOne', { _id: 'officialImport' })
-    if (marker) {
+    if (marker && marker.copiedRows > 0) {
       return { ok: true, copiedRows: 0, reason: 'already-imported', users: [] }
     }
   }
@@ -420,7 +478,7 @@ async function importOfficialUserData (options = {}) {
   }
   const total = tally(perUser)
   const files = copyExtraTree(officialRoot, spaceRoot)
-  if (total.copied > 0 || total.unreadable > 0 || options.mode === 'merge') {
+  if (total.copied > 0) {
     await dbAction('data', 'insert', {
       _id: 'officialImport',
       at: Date.now(),
