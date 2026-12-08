@@ -8,7 +8,7 @@ const fs = require('fs')
 const Datastore = require('@electerm/nedb')
 
 // Tables whose stored data values should be encrypted at rest
-const ENC_TABLES = new Set(['bookmarks', 'profiles', 'data', 'history', 'terminalCommandHistory', 'aiChatHistory'])
+const ENC_TABLES = new Set(['bookmarks', 'profiles', 'data', 'history', 'terminalCommandHistory', 'aiChatHistory', 'aiConfigs'])
 
 // Within the 'data' table, only this specific record is encrypted
 const DATA_ENC_ID = 'userConfig'
@@ -21,7 +21,7 @@ const ENC_PREFIX = 'enc:'
 // after this many write ops to reclaim the space.
 const COMPACT_EVERY_N_WRITES = 10
 
-function createDb (appPath, defaultUserName, { enc, dec } = {}) {
+function createDb (appPath, defaultUserName, { enc, dec, dataRoot } = {}) {
   const db = {}
   const writeCounts = {}
 
@@ -41,7 +41,7 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     }
   }
 
-  const appDataPath = process.env.DATA_PATH || resolve(appPath, 'electerm')
+  const appDataPath = dataRoot || process.env.DATA_PATH || resolve(appPath, 'electerm')
 
   if (!fs.existsSync(appDataPath)) {
     fs.mkdirSync(appDataPath, { recursive: true })
@@ -66,6 +66,7 @@ function createDb (appPath, defaultUserName, { enc, dec } = {}) {
     'history',
     'terminalCommandHistory',
     'aiChatHistory',
+    'aiConfigs',
     'autoRunWidgets'
   ]
 

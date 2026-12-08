@@ -39,6 +39,26 @@ Besides mainstream Windows/macOS/Linux/Android, electerm also supports HarmonyOS
 ## Sponsors
 
 <div align="center">
+  <a href="https://console.x6.ai/register?code=5LRJSi67">
+    <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/x6-ai.png?raw=true" alt="x6.ai" width="210" height="84" />
+  </a>
+</div>
+
+x6.ai gives you access to 100+ models with one API key, including Claude, GPT, Gemini, Grok, and leading Chinese models. It guarantees a cache hit rate of at least 91%. Download the client and sign in to get started with no configuration. Membership starts at $5 per month, and you can pay with Alipay, Visa, or Mastercard. [Sign up through this link](https://console.x6.ai/register?code=5LRJSi67) to get coupons for 20% off and 10% off.
+
+----
+
+<div align="center">
+  <a href="https://www.shengsuanyun.com/zh/?from=Electerm">
+    <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/shengsuanyun.png?raw=true" alt="Shengsuanyun" width="210" />
+  </a>
+</div>
+
+Thank you to Shengsuanyun for sponsoring Electerm! Shengsuanyun gives AI-native teams access to Chinese and international language and multimedia models, including Claude, ChatGPT, and Gemini, through a single pay-as-you-go API. The platform uses compliant APIs and rules out reverse engineering and resource dilution. Its customizable enterprise gateway supports team cost tracking, access controls, intelligent routing, security protections, and bring-your-own-key (BYOK) management. Invoicing is available. New users who [sign up through this link](https://www.shengsuanyun.com/zh/?from=Electerm) receive ¥5 in trial credit.
+
+----
+
+<div align="center">
   <a href="https://www.packyapi.ai/register?aff=DOZI">
     <img src="https://github.com/electerm/electerm-resource/blob/master/static/images/packy-api.png?raw=true" alt="PackyCode" width="210" />
   </a>
@@ -82,6 +102,7 @@ Besides mainstream Windows/macOS/Linux/Android, electerm also supports HarmonyOS
 
 - For Mac user: `brew install --cask electerm`
 - With snap: `sudo snap install electerm --classic`
+- For a manual Linux tar.gz download, compare the archive’s SHA-256 with the digest on the official release page before extracting it. Run `./electerm` from the extracted directory. If the system restricts user namespaces, the launcher asks for administrator approval to install the bundled Chromium sandbox helper offline.
 - For some Linux distribution, you can find it from OS default App store(Ubuntu, Deepin, Mint...).
 - For some linux OS, the `rpm`, `deb`, or `snap` release may not work, you can try the `tar.gz` or `.appImage` release.
 - For Windows users, you can install it from [windows store](https://www.microsoft.com/store/apps/9NCN7272GTFF), command-line installer [winget](https://github.com/microsoft/winget-cli) and [scoop](https://github.com/lukesampson/scoop) is also recommended:

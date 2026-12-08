@@ -2,6 +2,8 @@
  * widgets related functions
  */
 
+import { matchesWidgetAIConfig } from '../common/ai-feature'
+import { getOrCreateApiKey } from '../common/widget-api-key'
 import message from '../components/common/message'
 import {
   settingMap,
@@ -14,6 +16,20 @@ import { noteWidgets } from '../common/credential-provider.jsx'
 import { safeGetItemJSON, safeSetItemJSON } from '../common/safe-local-storage'
 import { currentLang, localizeWidgetInfo } from '../common/widget-i18n'
 
+const builtinNameKeys = new Map([
+  ['batch-op', 'batchOperation'],
+  ['local-file-server', 'staticFileServer'],
+  ['local-ftp-server', 'localFtpServer'],
+  ['mcp-server', 'mcpServer'],
+  ['rename', 'fileRenamer'],
+  ['ssh-server', 'sshServer']
+])
+
+function builtinName (widgetId, fallback) {
+  const key = builtinNameKeys.get(widgetId)
+  return window.getLang()?.[key] ? window.translate(key) : fallback
+}
+
 // A widget with its own UI has no generated form: it keeps its config through
 // window.electerm.updateConfig, which lands in localStorage. Autorun should
 // start with the latest values (e.g. a provider switched in the widget panel),
@@ -21,6 +37,10 @@ import { currentLang, localizeWidgetInfo } from '../common/widget-i18n'
 function savedWidgetConfig (widgetId) {
   const stored = safeGetItemJSON(`widget-config-${widgetId}`, {})
   return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
+}
+
+function autoRunConfig (item) {
+  return { ...deepCopy(item.config || {}), ...savedWidgetConfig(item.widgetId) }
 }
 
 export default Store => {
@@ -32,7 +52,9 @@ export default Store => {
     const lang = currentLang()
     const localized = widgets.map(widget => ({
       ...widget,
-      info: localizeWidgetInfo(widget.info, lang)
+      info: widget.builtin
+        ? { ...widget.info, name: builtinName(widget.id, widget.info.name) }
+        : localizeWidgetInfo(widget.info, lang)
     }))
     // a password manager widget among them (bookmark form, connect)
     noteWidgets(localized)
@@ -82,7 +104,7 @@ export default Store => {
       const auto = autoRun.get(item.widgetId)
       return {
         id: item.instanceId,
-        title: `${item.name} (${item.instanceId})`,
+        title: `${builtinName(item.widgetId, item.name)} (${item.instanceId})`,
         widgetId: item.widgetId,
         serverInfo: item.serverInfo,
         // an AI config the widget offered to apply, whitelisted in the main
@@ -162,7 +184,7 @@ export default Store => {
       await window.pre.runGlobalAsync('stopWidget', instanceId)
     } catch (err) {
       console.error('stopWidget error', err)
-      message.error(window.translate('stopWidgetFailed') + ': ' + err.message)
+      message.error('Failed to stop widget: ' + err.message)
       return false
     }
     await store.refreshWidgetInstances()
@@ -175,24 +197,22 @@ export default Store => {
 
   // Apply the AI config a widget proposed with its result (see
   // app/widgets/ai-config.js, which whitelists the fields in the main process).
-  // The renderer writes it, on purpose: store.config is what the AI settings
-  // form edits and what the watcher persists, so a widget's offer goes through
-  // exactly the same path as a hand-typed one instead of around it.
+  // A widget offering a new endpoint must never inherit another provider's
+  // API key or authenticated proxy. Reuse an identical offer when possible.
   Store.prototype.applyWidgetAIConfig = (aiConfig) => {
-    if (!aiConfig || typeof aiConfig !== 'object') {
-      return
-    }
-    const patch = {}
-    for (const key of Object.keys(aiConfig)) {
-      if (typeof aiConfig[key] === 'string') {
-        patch[key] = aiConfig[key]
-      }
-    }
-    if (!Object.keys(patch).length) {
-      return
-    }
-    window.store.updateConfig(patch)
-    message.success('AI settings updated')
+    if (!aiConfig?.baseURLAI) return
+    const { store } = window
+    const existing = store.aiConfigs.find(conf => matchesWidgetAIConfig(conf, aiConfig))
+    const { roleAI, languageAI } = store.activeAIConfig || store.newAIConfig()
+    const record = existing || store.saveAIConfig({
+      ...store.newAIConfig(),
+      roleAI,
+      languageAI,
+      nameAI: aiConfig.baseURLAI,
+      ...aiConfig
+    })
+    store.applyAIConfig(record.id)
+    message.success(window.translate('saved'))
   }
 
   Store.prototype.openWidgetsModal = () => {
@@ -272,25 +292,57 @@ export default Store => {
     safeSetItemJSON(key, { ...conf, autoRun: !!instance.autoRun })
   }
 
-  Store.prototype.startAutoRunWidgets = async function () {
-    const { store } = window
-    const items = store.autoRunWidgets
-    if (!items || !items.length) {
+  Store.prototype.startInstalledAssetWidget = async function (widget) {
+    const { id, info } = widget
+    if (!info.hasClientAssets || !info.autoRun) {
       return
     }
+    const config = savedWidgetConfig(id)
+    if (config.autoRun === false) {
+      return
+    }
+    const { store } = window
+    const instance = store.widgetInstances.find(instance => instance.widgetId === id)
+    const defaults = Object.fromEntries(info.configs.map(field => [field.name, field.default]))
+    const runConfig = { ...defaults, ...config }
+    if (!instance) {
+      await store.runWidget(id, runConfig)
+    }
+    store.setWidgetAutoRun(id, true, instance ? instance.config : runConfig)
+  }
+
+  Store.prototype.startAutoRunWidgets = async function (mcpLaunch) {
+    const { store } = window
+    const items = store.autoRunWidgets || []
     // A renderer that just loaded finds the instances still running in the main
     // process (refreshWidgetInstances runs first, see load-data.js): starting
     // them again would only raise "already has a running instance"
     const running = new Set(store.widgetInstances.map(i => i.widgetId))
+    if (running.has('mcp-server')) store.initMcpHandler()
+    if (mcpLaunch) {
+      try {
+        const hasMcpAutoRun = items.some(item =>
+          item.widgetId === 'mcp-server' && autoRunConfig(item).autoRun !== false
+        )
+        const launch = await window.pre.runGlobalAsync('prepareMcpLaunch', hasMcpAutoRun)
+        if (launch?.notice) {
+          message.warning(launch.notice, 10)
+        } else if (launch && !running.has('mcp-server')) {
+          store.initMcpHandler()
+          const key = launch.needsKey ? getOrCreateApiKey('mcp-server', 'apiKey') : undefined
+          await window.pre.runGlobalAsync('startPendingMcp', key)
+          await store.refreshWidgetInstances()
+        }
+      } catch (err) {
+        store.onError(err)
+      }
+    }
     for (const item of items) {
       if (running.has(item.widgetId)) {
         continue
       }
       try {
-        const runConfig = {
-          ...deepCopy(item.config),
-          ...savedWidgetConfig(item.widgetId)
-        }
+        const runConfig = autoRunConfig(item)
         // The widget's own switch can turn autorun off without the list being
         // rewritten (older saved entries, or a config restored from backup).
         if (runConfig.autoRun === false) {

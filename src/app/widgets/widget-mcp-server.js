@@ -14,6 +14,8 @@ const { z } = require('../lib/zod')
 const express = require('express')
 const uid = require('../common/uid')
 const globalState = require('../lib/glob-state')
+const { SpaceManager } = require('../mcp/space-manager')
+const { installAgentSpace, registerSpaceTools, mountAgentSpaceRoutes } = require('../mcp/agent-space-tools')
 const {
   sshBookmarkSchema,
   telnetBookmarkSchema,
@@ -49,6 +51,7 @@ const tabInternalProps = [
   'mcpStatus',
   'keepaliveEnabled',
   'activeTabId',
+  'spaceId',
   'sshSftpSplitView',
   'sshTunnelResults',
   'displayRaw',
@@ -85,8 +88,8 @@ const widgetInfo = {
     {
       name: 'port',
       type: 'number',
-      default: 30837,
-      description: 'The port number to listen on'
+      default: 30838,
+      description: 'The port number to listen on. The default server URL is http://127.0.0.1:30838/mcp'
     },
     {
       name: 'apiKey',
@@ -137,6 +140,12 @@ const widgetInfo = {
       type: 'boolean',
       default: false,
       description: 'Enable settings APIs'
+    },
+    {
+      name: 'agentSpaceMode',
+      type: 'boolean',
+      default: false,
+      description: 'Isolate MCP clients into Agent Spaces. When on, a session must create or attach a space; omitted tabId resolves inside that space only, and opening a tab does not change the user\'s visible tab. Off by default, which keeps the historical "omitted tabId is the global active tab" behaviour.'
     },
     {
       name: 'autoRun',
@@ -247,6 +256,8 @@ class ElectermMCPServer {
     this.pendingRequests = new Map()
     this.transports = {}
     this.taskManager = null
+    this.spaces = new SpaceManager()
+    this.sanitizeTabArgs = sanitizeTabArgs
   }
 
   logLine (level, ...args) {
@@ -480,6 +491,7 @@ class ElectermMCPServer {
   registerTools () {
     const server = this.mcpServer
     const self = this
+    installAgentSpace(self)
 
     // ==================== Tab/Terminal APIs (always enabled) ====================
 
@@ -1218,6 +1230,10 @@ class ElectermMCPServer {
         }
       )
     }
+
+    if (this.config.agentSpaceMode) {
+      registerSpaceTools(self)
+    }
   }
 
   // Start the MCP server
@@ -1349,6 +1365,10 @@ class ElectermMCPServer {
 
     const self = this
 
+    if (self.config.agentSpaceMode) {
+      mountAgentSpaceRoutes(self, app)
+    }
+
     // Handle MCP requests
     app.post('/mcp', async (req, res) => {
       const sessionId = req.headers['mcp-session-id']
@@ -1375,6 +1395,9 @@ class ElectermMCPServer {
             const sid = Object.keys(self.transports).find(k => self.transports[k] === transport)
             if (sid) {
               delete self.transports[sid]
+              if (self.config.agentSpaceMode && self.spaces) {
+                self.spaces.markSessionDisconnected(sid, Date.now())
+              }
             }
           }
 
@@ -1461,15 +1484,17 @@ class ElectermMCPServer {
           return
         }
 
+        const urlHost = require('net').isIPv6(host) ? `[${host}]` : host
+        const url = `http://${urlHost}:${port}/mcp`
         const serverInfo = {
           // the key rides in the URL so that "copy the URL" is the whole
           // client setup: paste it, done, no header to find a field for
-          url: `http://${host}:${port}/mcp?apiKey=${encodeURIComponent(self.config.apiKey)}`,
+          url: `${url}?apiKey=${encodeURIComponent(self.config.apiKey)}`,
           protocol: 'mcp',
           version: self.mcpServer.supportedProtocolVersions[0],
           apiKey: self.config.apiKey
         }
-        const msg = `MCP Server is running at http://${host}:${port}/mcp (API key required)`
+        const msg = `MCP Server is running at ${url} (API key required)`
         self.logLine('info', `API key required, ${Object.keys(self.config).length} config options applied`)
         resolve({
           serverInfo,
@@ -1486,8 +1511,51 @@ class ElectermMCPServer {
     })
   }
 
+  // What the Spaces sidebar reads. Empty when Agent Space is off.
+  agentSpaceCatalog () {
+    if (!this.config.agentSpaceMode || !this.spaces) {
+      return { enabled: false, spaces: [] }
+    }
+    return { enabled: true, spaces: this.spaces.catalog() }
+  }
+
+  // User actions from the app. These do not require an MCP session, and they
+  // do not call back into the renderer (the click handler is already there).
+  agentSpaceUserOp (action, spaceId, extra) {
+    if (!this.config.agentSpaceMode || !this.spaces) {
+      throw new Error('Agent Space is off')
+    }
+    const space = this.spaces.spaces.get(spaceId)
+    if (!space || space.state === 'closed') {
+      throw new Error('Agent Space is not open')
+    }
+    if (action === 'watch') {
+      this.spaces.markWatched(space)
+      const row = this.spaces.catalog().find(item => item.spaceId === spaceId)
+      return row
+    }
+    if (action === 'takeover') {
+      const policy = this.spaces.takeover(space)
+      return { spaceId, policy }
+    }
+    if (action === 'handback') {
+      const policy = this.spaces.handback(space, undefined, 'auto')
+      return { spaceId, policy }
+    }
+    if (action === 'finish') {
+      const plan = this.spaces.planFinish(space, extra && extra.keepTabIds)
+      this.spaces.close(space)
+      return plan
+    }
+    throw new Error(`Unknown Agent Space action: ${action}`)
+  }
+
   // Stop the MCP server
   async stop () {
+    if (this._spaceSweep) {
+      clearInterval(this._spaceSweep)
+      this._spaceSweep = null
+    }
     // Remove IPC handler
     if (this.ipcHandler) {
       ipcMain.removeListener('mcp-response', this.ipcHandler)
@@ -1550,7 +1618,9 @@ function widgetRun (instanceConfig, ctx = {}) {
   return {
     instanceId: mcpServer.instanceId,
     start: () => mcpServer.start(),
-    stop: () => mcpServer.stop()
+    stop: () => mcpServer.stop(),
+    agentSpaceCatalog: () => mcpServer.agentSpaceCatalog(),
+    agentSpaceUserOp: (action, spaceId, extra) => mcpServer.agentSpaceUserOp(action, spaceId, extra)
   }
 }
 

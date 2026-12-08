@@ -595,6 +595,13 @@ describe('DEFAULT_PORTS', function () {
 
 describe('electerm:// protocol', function () {
   // Test electerm:// with default type (ssh)
+  test('should parse electerm-space://host the same way as electerm://', () => {
+    const result = parseQuickConnect('electerm-space://192.168.1.100?type=ssh&title=Space')
+    assert.strictEqual(result.type, 'ssh')
+    assert.strictEqual(result.host, '192.168.1.100')
+    assert.strictEqual(result.title, 'Space')
+  })
+
   test('should parse electerm://host (default type ssh)', () => {
     const result = parseQuickConnect('electerm://192.168.1.100')
     assert.strictEqual(result.type, 'ssh')

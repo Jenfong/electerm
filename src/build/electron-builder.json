@@ -1,5 +1,5 @@
 {
-  "appId": "org.electerm.electerm",
+  "appId": "org.jenfong.electerm-space",
   "directories": {
     "app": "work/app",
     "output": "dist",
@@ -22,60 +22,17 @@
     "icon": "node_modules/@electerm/electerm-resource/build/icons-win.ico",
     "publish": {
       "provider": "github",
+      "owner": "Jenfong",
+      "repo": "electerm",
       "channel": "${env.WORKFLOW_NAME}"
     }
   },
   "protocols": [
     {
-      "name": "SSH Protocol",
+      "name": "electerm Space",
       "schemes": [
-        "ssh"
+        "electerm-space"
       ]
-    },
-    {
-      "name": "Telnet Protocol",
-      "schemes": [
-        "telnet"
-      ]
-    },
-    {
-      "name": "RDP Protocol",
-      "schemes": [
-        "rdp"
-      ]
-    },
-    {
-      "name": "VNC Protocol",
-      "schemes": [
-        "vnc"
-      ]
-    },
-    {
-      "name": "Serial Protocol",
-      "schemes": [
-        "serial"
-      ]
-    },
-    {
-      "name": "Spice Protocol",
-      "schemes": [
-        "spice"
-      ]
-    },
-    {
-      "name": "Electerm Protocol",
-      "schemes": [
-        "electerm"
-      ]
-    }
-  ],
-  "fileAssociations": [
-    {
-      "ext": "vv",
-      "name": "Virt Viewer connection file",
-      "description": "SPICE console connection file (virt-viewer / remote-viewer)",
-      "mimeType": "application/x-virt-viewer",
-      "role": "Viewer"
     }
   ],
   "appx": {
@@ -93,9 +50,17 @@
     "category": "public.app-category.developer-tools",
     "target": "dmg",
     "icon": "node_modules/@electerm/electerm-resource/build/icons.icns",
+    "helperBundleId": "org.jenfong.electerm-space.helper",
+    "extendInfo": {
+      "CFBundleName": "electerm Space",
+      "CFBundleDisplayName": "electerm Space"
+    },
     "publish": {
       "provider": "github",
-      "channel": "${env.WORKFLOW_NAME}"
+      "owner": "Jenfong",
+      "repo": "electerm",
+      "channel": "${env.WORKFLOW_NAME}",
+      "updaterCacheDirName": "electerm-space-updater"
     },
     "hardenedRuntime": true,
     "gatekeeperAssess": false,
@@ -129,11 +94,13 @@
     ],
     "publish": {
       "provider": "github",
+      "owner": "Jenfong",
+      "repo": "electerm",
       "channel": "${env.WORKFLOW_NAME}"
     },
     "desktop": {
       "entry": {
-        "StartupWMClass": "electerm"
+        "StartupWMClass": "electerm-space"
       }
     }
   },
@@ -141,6 +108,8 @@
     "confinement": "classic",
     "publish": {
       "provider": "github",
+      "owner": "Jenfong",
+      "repo": "electerm",
       "channel": "${env.WORKFLOW_NAME}"
     }
   },

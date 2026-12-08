@@ -1,11 +1,14 @@
 const log = require('../common/log')
-const { appPath, defaultUserName } = require('../common/app-props')
+const { defaultUserName } = require('../common/app-props')
+const { getSpaceDataDir } = require('../common/data-paths')
 const { safeEncrypt, safeDecrypt } = require('./safe-storage')
 const { resolve: pathResolve } = require('path')
 const fs = require('fs')
 const { randomBytes } = require('crypto')
 
-const appDataPath = process.env.DATA_PATH || pathResolve(appPath, 'electerm')
+// Space's own directory. The previous appData/electerm path is official
+// electerm's data and must not be written.
+const appDataPath = getSpaceDataDir()
 const keyFilePath = pathResolve(appDataPath, 'users', defaultUserName, 'storage-key.enc')
 
 let _cachedStorageKey = null
